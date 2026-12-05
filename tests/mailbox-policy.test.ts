@@ -48,7 +48,7 @@ test("personal rules apply the classification matrix in precedence order", () =>
   assert.equal(classifyByRules(promo, corrections, undefined, now, "personal").priority, "priority");
 });
 
-test("AI uses the mailbox policy and rejects categories outside it", async (t) => {
+test("personal mail is rejected before any Gemini request", async (t) => {
   const requests: { systemInstruction: { parts: { text: string }[] }; generationConfig: { responseSchema: { properties: { category: { enum: string[] } } } } }[] = [];
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as (typeof requests)[number];
@@ -57,9 +57,9 @@ test("AI uses the mailbox policy and rejects categories outside it", async (t) =
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
   });
   const item = mail("A note", "", "office@vit.ac.in");
-  await assert.rejects(classifyWithAI(item, [], undefined, "fake", "personal"), /wrong mailbox category/);
+  await assert.rejects(classifyWithAI(item, [], undefined, "fake", "personal"), /rules-only sorting/);
+  assert.equal(requests.length, 0);
   assert.equal((await classifyWithAI(item, [], undefined, "fake", "vit")).category, "exam");
-  assert.match(requests[0].systemInstruction.parts[0].text, /personal Gmail inbox/);
-  assert.ok(!requests[0].generationConfig.responseSchema.properties.category.enum.includes("exam"));
-  assert.match(requests[1].systemInstruction.parts[0].text, /college inbox/);
+  assert.match(requests[0].systemInstruction.parts[0].text, /college inbox/);
+  assert.ok(!requests[0].generationConfig.responseSchema.properties.category.enum.includes("delivery"));
 });
