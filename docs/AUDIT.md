@@ -56,7 +56,7 @@ Label `audit-2026-11-07`. Severity: 1 critical, 28 major, 79 minor.
 
 | # | Sev | Area | Title |
 |---|---|---|---|
-| #79 | critical | security, infra | Gmail's restricted scope needs Google verification; unverified apps stop at 100 users |
+| #79 | critical | security, infra | [OAuth scope review and quota runbook](GMAIL_OAUTH.md) complete. External pilot confirmation and public verification remain open. |
 | #80 | major | privacy, bug | The service worker caches the signed-in inbox page in any browser, including shared computers |
 | #81 | major | privacy, sorting | AI requests send other mails' senders and subjects, which the privacy text doesn't say |
 | #82 | major | bug, infra | Background sync loads every user in one query, and Supabase returns at most 1,000 rows |

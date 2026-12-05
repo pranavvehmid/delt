@@ -29,8 +29,7 @@ Updated 2026-12-05.
   when it opens as a plain tab. Needs a check on the user's phone.
 - Grid: the first typography and spacing pass used the supplied pre-race intro.
   Additional Grid audits, including the explanation of timing labels (#199), are open.
-- Personal Gmail: PR #308 specifies the External OAuth pilot and proposes weights for VIT
-  and personal mail. The mailbox-specific sorting foundation for #262 uses a precedence table. External OAuth, linking and switching remain open.
+- Personal Gmail: #324 merged the sorting foundation and its production backport `a33195d` is live. The [OAuth runbook](GMAIL_OAUTH.md) records the scope and quota review for #79. An authorized External pilot, Google public verification, linking and switching remain open. Personal Gmail needs rules-only processing for launch.
 
 ## Broken / known
 - WebKit browser tests with animations on hang on this Windows machine only (CI passes).
