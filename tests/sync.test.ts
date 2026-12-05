@@ -3,6 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { syncDeps, syncUser } from "../src/lib/sync";
 import type { ParsedMessage } from "../src/lib/gmail";
+import { seal } from "../src/lib/secret";
 import { FakeDb } from "./fake-db";
 
 const ME = "a.student@vitstudent.ac.in";
@@ -225,23 +226,19 @@ test("quick, later and full sync use saved mailbox policy, consent and correctio
   await syncUser(personal, "later");
   assert.equal(aiCalls, 0);
 
-  db.rows("users").find((row) => row.email === personal)!.ai_consent = true;
-  const seen: string[] = [];
-  syncDeps.classifyWithAI = async (item, corrections, profile, _key, policy) => {
-    assert.equal(policy, "personal");
-    assert.equal(profile, undefined);
-    assert.deepEqual(corrections, []);
-    seen.push(item.id);
-    return { priority: "very_important", category: "request", summary: "Reply if needed", deadline: new Date().toISOString(), reason: "AI" };
-  };
-  await syncUser(personal, "later");
-  assert.deepEqual(seen, ["m1"]);
-  assert.equal(personalRows().find((row) => row.id === "m1")?.priority, "priority");
-  assert.equal(personalRows().find((row) => row.id === "m1")?.deadline, null);
-  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
+  const club = db.rows("users").find((row) => row.email === personal)!;
+  club.ai_consent = true;
+  const later = await syncUser(personal, "later");
+  assert.equal(later.rechecked, 0);
+  assert.equal(aiCalls, 0);
 
+  club.gemini_key_enc = seal("personal-key");
   inbox.push(msg(3, { subject: "Checking availability" }));
   const full = await syncUser(personal, "full");
-  assert.equal(full.sortedByAI, 1);
-  assert.deepEqual(seen, ["m1", "m3"]);
+  assert.equal(full.sortedByAI, 0);
+  assert.equal(full.rechecked, 0);
+  assert.equal(aiCalls, 0);
+  assert.equal(personalRows().length, 3);
+  assert.ok(personalRows().every((row) => row.sorted_by === "rules"));
+  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
 });

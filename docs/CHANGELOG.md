@@ -3,6 +3,7 @@
 Newest first. Commit SHAs in brackets.
 
 ## 2026-12-05
+- Kept personal and club Gmail sorting rules-only in normal sync and the operator re-sort (#262).
 - Documented personal Gmail OAuth setup, quota measurements and public verification gates (#79).
 - Added mailbox-specific rules and AI prompts as groundwork for personal and club Gmail (#262).
 

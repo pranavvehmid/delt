@@ -321,3 +321,5 @@ Each closed on GitHub with its commit and test.
 - #231 Failed actions look like they worked
 - #234 Choosing an accent colour changes the colour of urgency
 - #235 Banners stack above the list
+
+- #262 — Verified personal and club rules-only sorting in sync and the operator re-sort. The regression uses matching message IDs in two mailboxes and covers saved AI consent and keys. Linking and live pilot checks remain open.

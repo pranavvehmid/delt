@@ -132,10 +132,11 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
   // 2. Ask free Gemini about the new mails that matter most or that the rules weren't sure about.
   // The shared key is split fairly between students (see ai-quota.ts); a student's own key isn't limited.
   const plan = planAI({
+    policy,
     consent: user.ai_consent ?? null, // nothing goes to Gemini without the student's yes (#31)
-    ownKey: open(user.gemini_key_enc),
+    ownKey: policy === "vit" ? open(user.gemini_key_enc) : null,
     sharedKey: process.env.GEMINI_API_KEY,
-    sharedCooldownUntil: await sharedCooldownUntil(),
+    sharedCooldownUntil: policy === "vit" ? await sharedCooldownUntil() : null,
     usedDay: user.ai_day ?? null,
     usedToday: user.ai_calls ?? 0,
     now: Date.now(),
@@ -237,7 +238,7 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
       try {
         const msg = await D.getMessage(token, row.id);
         const rules = rulesFor(msg);
-        if ((row.low && rules.confidence >= 0.6) || (policy === "personal" && rules.confidence >= 0.95)) continue;
+        if (row.low && rules.confidence >= 0.6) continue;
         const c = checkAI(await askAI(msg), rules, msg, policy); // #103, #104
         await D.db
           .from("emails")

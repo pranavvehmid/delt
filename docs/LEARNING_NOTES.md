@@ -4,7 +4,7 @@ Short notes on what runs under the hood. Newest first.
 
 ## Mailbox-specific sorting (#262)
 
-The app's quick and deferred sync use the authenticated session email to find the saved Google user. Scheduled sync gets the same address from the saved users table. Both paths pass the saved mailbox's policy into classification and AI rechecks. Correction history, consent and usage are read separately for each saved user. Personal mail without a clear rule match can get an AI recheck after consent. An AI recheck cannot add a personal deadline or elevate mail to Urgent. A correction made during recheck is protected by the write filter.
+The app's quick and deferred sync use the authenticated session email to find the saved Google user. Scheduled sync gets the same address from the saved users table. Both sync and the operator re-sort use the saved address to select rules. Normal sync reads correction history, consent and usage separately for each mailbox. Only campus mail is eligible for a Gemini recheck after consent. The Gemini entry point rejects personal and club mail before making a request. The operator re-sort leaves manual moves and corrections in place, including ones made while the command runs.
 
 | First matching personal rule | Pile | Category |
 | --- | --- | --- |
