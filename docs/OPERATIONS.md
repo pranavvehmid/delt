@@ -58,6 +58,10 @@ All live in `.env.local` for local runs (never committed) and in Vercel → Proj
 2. In Google Cloud, reset the OAuth client secret. Every refresh token is then useless; students sign in again.
 3. Tell students (a banner, or a post in the class groups) and link them to myaccount.google.com/permissions to check.
 
+## Personal Gmail OAuth (#79)
+
+Use the [Personal Gmail OAuth runbook](GMAIL_OAUTH.md) for scope selection, pilot setup, OAuth quota readings and public verification.
+
 ## Database changes
 
 `supabase/schema.sql` is the whole schema; `supabase/migrations/` has each change with a date. To apply one: Supabase → SQL Editor → New query → paste the file → Run. Every migration is safe to run twice. Apply the migration **before** deploying code that needs it.

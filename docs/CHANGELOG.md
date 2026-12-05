@@ -3,6 +3,7 @@
 Newest first. Commit SHAs in brackets.
 
 ## 2026-12-05
+- Documented personal Gmail OAuth setup, quota measurements and public verification gates (#79).
 - Added mailbox-specific rules and AI prompts as groundwork for personal and club Gmail (#262).
 
 ## 2026-11-19
