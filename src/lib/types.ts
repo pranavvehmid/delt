@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const PRIORITIES = ["very_important", "priority", "later", "noise"] as const;
 
-export const CATEGORIES = [
+export const VIT_CATEGORIES = [
   "exam",
   "registration",
   "interview",
@@ -21,6 +21,20 @@ export const CATEGORIES = [
   "promotion",
   "other",
 ] as const;
+export const PERSONAL_CATEGORIES = [
+  "request",
+  "deadline",
+  "account",
+  "receipt",
+  "delivery",
+  "correspondence",
+  "decision",
+  "newsletter",
+  "promotion",
+  "other",
+] as const;
+
+export const CATEGORIES = [...VIT_CATEGORIES, "request", "receipt", "delivery", "correspondence"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export const ClassificationSchema = z.object({

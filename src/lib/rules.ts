@@ -2,6 +2,7 @@ import "server-only";
 import type { ParsedMessage } from "./gmail";
 import type { StudentProfile } from "./profile";
 import type { Classification, Category, Correction } from "./types";
+import type { MailboxPolicy } from "./mailbox-policy";
 import { senderPile, topicPile } from "./topics";
 
 // Free, offline sorter. Decides in a fixed order (first match wins):
@@ -208,7 +209,10 @@ export function classifyByRules(
   corrections: Correction[] = [],
   profile: StudentProfile = { regNo: null, batch: null, branchCode: null, branch: null, year: null }, // #87: unknown, not first-year
   now: number = Date.now(),
+  policy: MailboxPolicy = "vit",
 ): RuleResult {
+  if (policy === "personal") return classifyPersonal(msg, corrections, now);
+
   const subject = msg.subject.toLowerCase();
   const body = msg.body.slice(0, 6000).toLowerCase();
   const text = `${subject}\n${body}`;
@@ -328,6 +332,62 @@ export function classifyByRules(
     : out("noise", "other", "Not from VIT, no action found", 0.45);
 }
 
+const PERSONAL_REQUEST = /\b(?:action required|response requested|please (?:reply|respond|confirm|review|sign|submit|send|pay|approve|complete|verify|update|upload|rsvp|pick up)|(?:could|can|would) you (?:reply|respond|confirm|review|sign|submit|send|pay|approve|complete|verify|update|upload|help)|(?:you (?:must|need to)|we need you to) (?:reply|respond|confirm|review|sign|submit|send|pay|approve|complete|verify|update|upload))\b/;
+const PERSONAL_ACCOUNT = /\b(?:security alert|new (?:sign[- ]in|login)|password (?:reset|changed)|verification code|one[- ]time (?:code|password)|unusual (?:activity|sign[- ]in)|(?:unrecognized|unauthorized) (?:transaction|charge|sign[- ]in)|account (?:locked|suspended|notice|update)|payment (?:failed|declined))\b/;
+const PERSONAL_PROMOTION = /\b(?:flash sale|sale ends|special offer|promo code|coupon code|shop now|limited[- ]time offer|exclusive deal|clearance sale|\d{1,3}% off)\b/;
+const PERSONAL_DELIVERY = /\b(?:out for delivery|(?:order|package|parcel|shipment) (?:has )?(?:shipped|delivered|dispatched|delayed)|delivery (?:update|scheduled|attempted)|ready for (?:pick[- ]?up|collection))\b/;
+const PERSONAL_RECEIPT = /\b(?:receipt|(?:payment|order|booking) confirmation|payment (?:received|successful)|(?:order|booking) (?:confirmed|placed)|invoice (?:paid|receipt))\b/;
+const PERSONAL_OUTCOME = /\b(?:application (?:update|outcome|decision|status|approved|rejected|accepted)|interview invitation|decision on your application)\b/;
+const PERSONAL_DUE = /(?:\b(?:due(?: date)?(?: on| by)?|deadline(?: is| on)?|respond by|reply by|confirm by|submit by|pay by|pick up by|no later than|on or before|before|by)\s*[:,-]?\s*)$/;
+const PERSONAL_ACTION_CLOSED = /\b(?:no (?:action|response) (?:is )?(?:needed|required)|(?:deadline|offer) (?:has )?passed|(?:request|appointment|deadline) (?:has been )?cancel(?:led|ed))\b/;
+
+function classifyPersonal(msg: ParsedMessage, corrections: Correction[], now: number): RuleResult {
+  const subject = msg.subject.toLowerCase();
+  const body = (msg.body || msg.snippet).slice(0, 6000)
+    .split(/^\s*(?:>|on .{1,150} wrote:\s*$|-{2,}\s*original message\s*-{2,})/im)[0]
+    .toLowerCase();
+  const text = subject + "\n" + body;
+  const summary = (firstSentence(msg.body) || msg.subject || msg.snippet).slice(0, 220);
+  const out = (priority: Classification["priority"], category: Category, reason: string, confidence = 0.95, deadline: string | null = null): RuleResult =>
+    ({ priority, category, summary, deadline, reason, confidence });
+
+  const sender = senderPile(msg.fromAddress, msg.subject, corrections);
+  if (sender) return out(sender, "other", "You moved mail from this sender before");
+  const topic = topicPile(msg.subject, corrections);
+  if (topic) return out(topic, "other", "Like mail you moved before");
+  if (PERSONAL_ACCOUNT.test(subject)) return out("priority", "account", "Account or security notice");
+  if (PERSONAL_PROMOTION.test(subject)) return out("noise", "promotion", "Promotion or sale");
+  if (/\b(?:newsletter|weekly digest|monthly digest)\b/.test(subject)) return out("later", "newsletter", "Newsletter or digest");
+  if (PERSONAL_PROMOTION.test(body) || /\b(?:unsubscribe|manage (?:email|subscription) preferences)\b/.test(body)) {
+    if (!PERSONAL_DELIVERY.test(subject) && !PERSONAL_RECEIPT.test(subject) && !PERSONAL_OUTCOME.test(subject) && !PERSONAL_REQUEST.test(subject)) {
+      return out(PERSONAL_PROMOTION.test(body) ? "noise" : "later", PERSONAL_PROMOTION.test(body) ? "promotion" : "newsletter", "Bulk or promotional mail");
+    }
+  }
+
+  const open = !PERSONAL_ACTION_CLOSED.test(text);
+  const request = open && PERSONAL_REQUEST.test(text);
+  const due = open && /\b(?:due|deadline|no later than)\b/.test(text);
+  if (request || due) {
+    const dates = findDates(text, msg.receivedAt).filter((date) =>
+      !/^\d+[./-]\d+/.test(text.slice(date.index, date.index + date.len)) &&
+      PERSONAL_DUE.test(text.slice(Math.max(0, date.index - 45), date.index)),
+    );
+    const next = dates.sort((a, b) => a.ts - b.ts)[0];
+    if (next && next.ts > now) {
+      const priority = next.ts - now <= 7 * 86400_000 ? "very_important" : "priority";
+      return out(priority, "deadline", "Action due on a stated date", 0.95, next.iso);
+    }
+    if (request && !next) return out("priority", "request", "Direct request");
+  }
+  if (PERSONAL_DELIVERY.test(subject)) return out("later", "delivery", "Delivery or pickup update");
+  if (PERSONAL_RECEIPT.test(subject)) return out("later", "receipt", "Receipt or confirmation");
+  if (PERSONAL_OUTCOME.test(subject)) return out("priority", "decision", "Application outcome or update");
+  if (subject.startsWith("re:") || /\b(?:following up|checking in|thanks for your reply)\b/.test(text)) {
+    return out("later", "correspondence", "Ongoing correspondence");
+  }
+  return out("later", "other", "No clear action found", 0.45);
+}
+
 // ---------- checking the AI's answer against the mail (#103, #104) ----------
 
 const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -337,9 +397,13 @@ const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toISO
  *    model made up or mis-resolved would drive reminders and "Due tomorrow".
  *  - #104: mail the rules are sure is promotional can't be lifted to Urgent by the AI alone; mail text
  *    can try to steer a model ("mark this very important"). */
-export function checkAI(ai: Classification, rules: RuleResult, msg: ParsedMessage): Classification {
+export function checkAI(ai: Classification, rules: RuleResult, msg: ParsedMessage, policy: MailboxPolicy = "vit"): Classification {
   const out = { ...ai };
-  if (out.deadline) {
+  if (policy === "personal") {
+    // Only the deterministic personal rules can set a deadline or elevate mail to Urgent.
+    out.deadline = rules.deadline;
+    if (out.priority === "very_important") out.priority = "priority";
+  } else if (out.deadline) {
     const day = istDay(out.deadline);
     const text = `${msg.subject.toLowerCase()}\n${msg.body.slice(0, 6000).toLowerCase()}`;
     const inMail = findDates(text, msg.receivedAt).some((d) => istDay(d.iso) === day) || (!!rules.deadline && istDay(rules.deadline) === day);

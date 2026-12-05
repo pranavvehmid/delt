@@ -245,7 +245,7 @@ Label `audit-2026-11-07`. Severity: 1 critical, 28 major, 79 minor.
 - #259 Translate a mail
 - #260 Ask your inbox a question
 - #261 One place for every attachment
-- #262 Use more than one account
+- #262 Use more than one account. The personal sorting policy is implemented and tested in isolation. External OAuth, account linking and switching remain open.
 - #263 Open DELT to other colleges
 - #264 Tell DELT your interests to tune sorting
 - #265 Spot reschedules and cancellations

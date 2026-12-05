@@ -203,3 +203,45 @@ test("#118: on a database without a newer column, the sync time is still saved",
   assert.ok(user().last_synced_at, "saved by the one-column fallback write");
   assert.deepEqual(writes.at(-2), ["last_synced_at"]);
 });
+
+test("quick, later and full sync use saved mailbox policy, consent and corrections", async () => {
+  const personal = "club@community.example";
+  db.rows("users").push({ email: personal, refresh_token: "1//club", name: "Same display name 26BCE0001", ai_consent: null });
+  const personalRows = () => db.rows("emails").filter((r) => r.user_email === personal);
+  db.rows("emails").push({
+    id: "correction", user_email: ME, from_address: "sales@example.com", subject: "Flash sale",
+    priority: "priority", user_corrected: true, gmail_labeled: true, received_at: new Date().toISOString(),
+  });
+  inbox = [
+    msg(1, { subject: "CAT-1 exam schedule released" }),
+    msg(2, { fromAddress: "sales@example.com", subject: "Flash sale" }),
+  ];
+  await syncUser(ME, "quick");
+  await syncUser(personal, "quick");
+  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
+  assert.equal(mine().find((row) => row.id === "m2")?.priority, "priority");
+  assert.equal(personalRows().find((row) => row.id === "m1")?.priority, "later");
+  assert.equal(personalRows().find((row) => row.id === "m2")?.priority, "noise");
+  await syncUser(personal, "later");
+  assert.equal(aiCalls, 0);
+
+  db.rows("users").find((row) => row.email === personal)!.ai_consent = true;
+  const seen: string[] = [];
+  syncDeps.classifyWithAI = async (item, corrections, profile, _key, policy) => {
+    assert.equal(policy, "personal");
+    assert.equal(profile, undefined);
+    assert.deepEqual(corrections, []);
+    seen.push(item.id);
+    return { priority: "very_important", category: "request", summary: "Reply if needed", deadline: new Date().toISOString(), reason: "AI" };
+  };
+  await syncUser(personal, "later");
+  assert.deepEqual(seen, ["m1"]);
+  assert.equal(personalRows().find((row) => row.id === "m1")?.priority, "priority");
+  assert.equal(personalRows().find((row) => row.id === "m1")?.deadline, null);
+  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
+
+  inbox.push(msg(3, { subject: "Checking availability" }));
+  const full = await syncUser(personal, "full");
+  assert.equal(full.sortedByAI, 1);
+  assert.deepEqual(seen, ["m1", "m3"]);
+});

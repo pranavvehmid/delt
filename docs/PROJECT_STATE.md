@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-11-19.
+Updated 2026-12-05.
 
 ## Live
 - Production runs `b75b68c`, the Grid refresh and issues #100 and #221 on top of the previous
@@ -30,7 +30,7 @@ Updated 2026-11-19.
 - Grid: the first typography and spacing pass used the supplied pre-race intro.
   Additional Grid audits, including the explanation of timing labels (#199), are open.
 - Personal Gmail: PR #308 specifies the External OAuth pilot and proposes weights for VIT
-  and personal mail. The pilot and sorting changes have yet to be implemented.
+  and personal mail. The mailbox-specific sorting foundation for #262 uses a precedence table. External OAuth, linking and switching remain open.
 
 ## Broken / known
 - WebKit browser tests with animations on hang on this Windows machine only (CI passes).
