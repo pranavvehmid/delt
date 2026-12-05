@@ -3,7 +3,8 @@
 // #72: a mail's files. Pictures show as thumbnails and open in a viewer inside DELT; PDFs open in the
 // browser's own PDF viewer (on Android, the phone's); anything else downloads. Files too big for the
 // server to pass on open in Gmail. Read live from Gmail each time, never stored.
-import { useEffect, useRef, useState } from "react";
+import { MailboxSelection } from "./mailbox-selection";
+import { useContext, useEffect, useRef, useState } from "react";
 import { MAX_ATTACHMENT, attachmentUrl, isPdf, isPicture, type Attachment } from "@/lib/attachments";
 import { useDialog } from "./use-dialog";
 
@@ -11,6 +12,7 @@ const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${M
 const ext = (name: string) => (name.match(/\.(\w{1,5})$/)?.[1] ?? "file").toUpperCase();
 
 export default function MailAttachments({ mailId, files, gmailLink }: { mailId: string; files: Attachment[]; gmailLink: string }) {
+  const mailbox = useContext(MailboxSelection);
   const [viewing, setViewing] = useState<number | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   if (!files.length) return null;
@@ -32,7 +34,7 @@ export default function MailAttachments({ mailId, files, gmailLink }: { mailId: 
                 aria-label={`View ${f.name}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- a private file from the student's own mail, not a site image */}
-                <img src={attachmentUrl(mailId, f)} alt="" loading="lazy" decoding="async" />
+                <img src={attachmentUrl(mailId, f, mailbox)} alt="" loading="lazy" decoding="async" />
               </button>
             </li>
           ))}
@@ -42,7 +44,7 @@ export default function MailAttachments({ mailId, files, gmailLink }: { mailId: 
         <ul className="att-files">
           {others.map((f) => {
             const big = f.size > MAX_ATTACHMENT;
-            const url = attachmentUrl(mailId, f);
+            const url = attachmentUrl(mailId, f, mailbox);
             const props = big
               ? { href: gmailLink, target: "_blank", rel: "noreferrer" }
               : isPdf(f) || isPicture(f)
@@ -79,6 +81,7 @@ export default function MailAttachments({ mailId, files, gmailLink }: { mailId: 
 }
 
 function Viewer({ mailId, files, index, onIndex, onClose, restoreTo }: { mailId: string; files: Attachment[]; index: number; onIndex: (i: number) => void; onClose: () => void; restoreTo: () => HTMLElement | null }) {
+  const mailbox = useContext(MailboxSelection);
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, true, onClose, restoreTo);
   // the phone's Back button closes the picture, not the mail: one history step while it's open
@@ -96,7 +99,7 @@ function Viewer({ mailId, files, index, onIndex, onClose, restoreTo }: { mailId:
     };
   }, []);
   const f = files[index];
-  const url = attachmentUrl(mailId, f);
+  const url = attachmentUrl(mailId, f, mailbox);
   const step = (d: number) => onIndex((index + d + files.length) % files.length);
   return (
     <div

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { GMAIL_DOWN, serverError } from "@/lib/api-error";
 import { db } from "@/lib/supabase";
 import { AccessRevoked, getAccessToken, getFullMessage, htmlToText } from "@/lib/gmail";
@@ -9,10 +9,10 @@ import { limited } from "@/lib/rate-limit";
 
 // GET /api/emails/:id — the full original mail, fetched live from Gmail.
 // DELT never stores mail bodies; this reads it on demand for the signed-in owner only.
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "mail");
   if (tooMany) return tooMany;
   const { id } = await params;
@@ -33,7 +33,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json(msg, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     if (e instanceof AccessRevoked) {
-      await markRevoked(email);
+      await markRevoked(email, user.refresh_token);
       return NextResponse.json({ error: e.message, reauth: true }, { status: 409 });
     }
     return serverError("mail", e, 502, GMAIL_DOWN);

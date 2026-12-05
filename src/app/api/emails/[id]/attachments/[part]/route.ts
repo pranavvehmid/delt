@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { GMAIL_DOWN, serverError } from "@/lib/api-error";
 import { db } from "@/lib/supabase";
 import { AccessRevoked, TooBig, attachmentHeaders, getAccessToken, getAttachment } from "@/lib/gmail";
@@ -8,10 +8,10 @@ import { limited } from "@/lib/rate-limit";
 
 // GET /api/emails/:id/attachments/:part — one file from a mail (#72), read live from Gmail for its
 // owner only, the same rule as the mail itself. Nothing is stored.
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string; part: string }> }) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string; part: string }> }) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "attachment");
   if (tooMany) return tooMany;
   const { id, part } = await params;
@@ -30,7 +30,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   } catch (e) {
     if (e instanceof TooBig) return NextResponse.json({ error: e.message }, { status: 413 });
     if (e instanceof AccessRevoked) {
-      await markRevoked(email);
+      await markRevoked(email, user.refresh_token);
       return NextResponse.json({ error: e.message, reauth: true }, { status: 409 });
     }
     return serverError("attachment", e, 502, GMAIL_DOWN);

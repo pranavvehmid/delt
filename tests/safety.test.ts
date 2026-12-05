@@ -20,7 +20,7 @@ test("every API route checks who is signed in (or the cron secret)", () => {
     const src = readFileSync(f, "utf8");
     for (const m of src.matchAll(/export async function (GET|POST|PATCH|DELETE|PUT)\b[\s\S]*?\n}/g)) {
       const body = m[0];
-      assert.ok(/await auth\(\)|currentUser\(\)|CRON_SECRET/.test(body), `${f} ${m[1]} has no sign-in check`);
+      assert.ok(/await auth\(\)|requestMailbox\(req|await campusSession\(\)|CRON_SECRET/.test(body), `${f} ${m[1]} has no sign-in check`);
     }
   }
 });
@@ -58,8 +58,9 @@ test("sync and maintenance scripts only touch the student's own rows", () => {
 
 test("sign-in is open to every VIT student domain, nobody else", () => {
   const src = readFileSync("src/auth.ts", "utf8");
-  assert.match(src, /vitstudent\.ac\.in/);
-  assert.match(src, /allowedDomains\.includes\(domain\)/);
+  assert.match(readFileSync("src/lib/google-config.ts", "utf8"), /vitstudent\.ac\.in/);
+  assert.match(src, /campusDomains\(\)\.includes\(domain\)/);
+  assert.match(src, /email_verified === true/);
   // no personal address hard-coded anywhere in the app
   for (const f of [...files("src"), ...files("tests")]) {
     const text = readFileSync(f, "utf8");

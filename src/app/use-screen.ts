@@ -6,15 +6,17 @@ import { transition } from "./motion";
 
 export type Route = { tab: "inbox" | "deadlines"; mailId: string | null };
 
-function readRoute(): Route {
+const key = (name: string, mailbox?: string) => mailbox ? `${name}:${mailbox}` : name;
+
+function readRoute(mailbox?: string): Route {
   const h = typeof location === "undefined" ? "" : location.hash;
   const m = h.match(/^#\/mail\/(.+)$/);
-  if (m) return { tab: (sessionStorage.getItem("delt-tab") as Route["tab"]) || "inbox", mailId: decodeURIComponent(m[1]) };
+  if (m) return { tab: (sessionStorage.getItem(key("delt-tab", mailbox)) as Route["tab"]) || "inbox", mailId: decodeURIComponent(m[1]) };
   return { tab: h.startsWith("#/deadlines") ? "deadlines" : "inbox", mailId: null };
 }
 
 /** The route lives in the URL hash, so the phone's Back button closes a mail. */
-export function useRoute() {
+export function useRoute(mailbox?: string) {
   const [route, setRoute] = useState<Route>({ tab: "inbox", mailId: null });
   const current = useRef(route);
   useEffect(() => {
@@ -25,7 +27,7 @@ export function useRoute() {
     // - closing a mail: the snapshot slide-out, which is cheap
     let first = true;
     const on = () => {
-      const next = readRoute(), prev = current.current;
+      const next = readRoute(mailbox), prev = current.current;
       current.current = next;
       if (first) return (first = false), setRoute(next);
       if (prev.mailId && !next.mailId) return transition(() => setRoute(next));
@@ -34,28 +36,28 @@ export function useRoute() {
     on();
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-  }, []);
+  }, [mailbox]);
   return route;
 }
 
 const currentTab = (): Route["tab"] => (location.hash.startsWith("#/deadlines") ? "deadlines" : "inbox");
 
-export function goTab(tab: Route["tab"]) {
+export function goTab(tab: Route["tab"], mailbox?: string) {
   // #216: tapping the tab you're on takes you back to the top
   if (tab === currentTab() && !location.hash.startsWith("#/mail/")) return window.scrollTo({ top: 0, behavior: "smooth" });
   // #197: each tab keeps its own place; restoreScroll() puts it back once the tab has drawn
   try {
-    sessionStorage.setItem(`delt-scroll-${currentTab()}`, String(Math.round(window.scrollY)));
-    sessionStorage.setItem("delt-tab", tab);
+    sessionStorage.setItem(key(`delt-scroll-${currentTab()}`, mailbox), String(Math.round(window.scrollY)));
+    sessionStorage.setItem(key("delt-tab", mailbox), tab);
   } catch {}
   location.hash = `#/${tab}`;
 }
 
 /** #197: return to where the student was on this tab, waiting a few frames for the rows to draw. */
-export function restoreScroll(tab: Route["tab"]) {
+export function restoreScroll(tab: Route["tab"], mailbox?: string) {
   let y = 0;
   try {
-    y = Number(sessionStorage.getItem(`delt-scroll-${tab}`) || 0);
+    y = Number(sessionStorage.getItem(key(`delt-scroll-${tab}`, mailbox)) || 0);
   } catch {}
   let tries = 0;
   const step = () => {

@@ -19,6 +19,8 @@ export const LIMITS = {
   settings: 30,
   account: 5,
   accountExport: 2,
+  mailboxConnect: 5,
+  mailboxCallback: 10,
 } as const;
 
 export function allow(key: string, limit: number, windowMs = 60_000, now = Date.now()): { ok: boolean; retryAfter: number } {

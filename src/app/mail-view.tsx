@@ -2,7 +2,8 @@
 
 // One mail, full screen. Everything about it in one place: pile, deadline,
 // summary, then the original mail read live from Gmail (never stored).
-import { useEffect, useRef, useState } from "react";
+import { MailboxSelection, useMailboxFetch } from "./mailbox-selection";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { EmailRow, Priority } from "@/lib/supabase";
 import type { FullMessage } from "@/lib/gmail";
 import MailFrame from "./mail-frame";
@@ -34,6 +35,8 @@ export default function MailView({
   onStep?: (dir: 1 | -1) => boolean;
   position?: { index: number; total: number } | null;
 }) {
+  const mailboxFetch = useMailboxFetch();
+  const mailbox = useContext(MailboxSelection);
   const [msg, setMsg] = useState<FullMessage | null>(null);
   const [error, setError] = useState("");
   const [tries, setTries] = useState(0);
@@ -71,7 +74,7 @@ export default function MailView({
     let alive = true;
     setMsg(null);
     setError("");
-    fetch(`/api/emails/${encodeURIComponent(id)}`)
+    mailboxFetch(`/api/emails/${encodeURIComponent(id)}`)
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!alive) return;
@@ -86,7 +89,7 @@ export default function MailView({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, tries]);
+  }, [id, tries, mailboxFetch]);
 
   // Lock the page behind (Esc and focus are handled by useDialog).
   useEffect(() => {
@@ -211,7 +214,7 @@ export default function MailView({
                 <span className="sk" style={{ width: "40%" }} />
               </div>
             ) : (
-              <MailFrame key={id} id={id} msg={msg} />
+              <MailFrame mailbox={mailbox} key={id} id={id} msg={msg} />
             )}
           </div>
 

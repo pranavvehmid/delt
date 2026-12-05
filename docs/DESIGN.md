@@ -87,6 +87,9 @@ Deadlines ─ from mail only: Overdue · Today · Tomorrow · This week · Later
 
 ## 6. Code map
 
+- `src/app/mailbox-selection.ts` carries the tab's selection to requests. `src/lib/mailboxes.ts` checks ownership before routes use the selected mailbox.
+- The connect and callback mailbox routes link approved Gmail accounts through `src/lib/pilot-oauth.ts`. `src/lib/google-config.ts` gates admissions, and `src/lib/google-grant.ts` encrypts external grants with their issuing Google client.
+
 Every file in `src/app/` and `src/lib/` (`tests/design-code-map.test.ts` checks the list is complete
 and that every name here still exists).
 

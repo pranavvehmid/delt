@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { serverError } from "@/lib/api-error";
 import { db } from "@/lib/supabase";
 import { RULES_MAX, senderRules } from "@/lib/inbox";
@@ -7,10 +7,10 @@ import { limited } from "@/lib/rate-limit";
 
 // Sender rules (issue #13). Moving a mail to another pile teaches DELT where that sender's
 // mail goes. GET lists them; DELETE ?from=<address> forgets one. Mails already sorted stay put.
-export async function GET() {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function GET(req: NextRequest) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "rules");
   if (tooMany) return tooMany;
 
@@ -26,9 +26,9 @@ export async function GET() {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "rules");
   if (tooMany) return tooMany;
   const from = req.nextUrl.searchParams.get("from")?.trim();

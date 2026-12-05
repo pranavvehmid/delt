@@ -3,12 +3,14 @@
 // The mail on screen: newest pages (loaded as you scroll), mail with a deadline (however old,
 // so the Deadlines tab doesn't depend on how far you scrolled), and what the server says
 // about the account. Also keeps the copy saved on this phone for offline use (#14).
+import { useMailboxFetch } from "./mailbox-selection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EmailRow } from "@/lib/supabase";
 import { PAGE_SIZE, mergeFresh, mergeMore, oldestReceived } from "@/lib/inbox";
 import { cacheKey, isInstalledApp, packCache, unpackCache } from "@/lib/offline";
 
-export function useMail(email: string) {
+export function useMail(email: string, cacheAllowed: boolean) {
+  const mailboxFetch = useMailboxFetch();
   const [mails, setMails] = useState<EmailRow[] | null>(null);
   const [more, setMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -23,6 +25,7 @@ export function useMail(email: string) {
   const [loadError, setLoadError] = useState(false);
   // #152: the session ran out while the app was open: say so and offer sign-in, keep the screen
   const [signedOut, setSignedOut] = useState(false);
+  const [mailboxUnavailable, setMailboxUnavailable] = useState(false);
 
   const mailsRef = useRef<EmailRow[] | null>(null);
   mailsRef.current = mails;
@@ -34,16 +37,24 @@ export function useMail(email: string) {
     let r: Response, d: Response | null;
     const wantDue = newMail || Date.now() - dueAt.current > 30 * 60_000;
     try {
-      [r, d] = await Promise.all([fetch(`/api/emails?limit=${PAGE_SIZE}`), wantDue ? fetch("/api/emails?due=1&limit=300") : Promise.resolve(null)]);
+      [r, d] = await Promise.all([mailboxFetch(`/api/emails?limit=${PAGE_SIZE}`), wantDue ? mailboxFetch("/api/emails?due=1&limit=300") : Promise.resolve(null)]);
     } catch {
       setOffline(true); // no connection: keep showing the saved inbox
       return false;
     }
-    if (r.status === 401) {
-      setSignedOut(true);
+    if (r.status === 401 || r.status === 403) {
+      if (!cacheAllowed || r.status === 403) {
+        setMails([]);
+        setDue([]);
+        setMore(false);
+        setSavedAt(null);
+      }
+      setSignedOut(r.status === 401);
+      setMailboxUnavailable(r.status === 403);
       return false;
     }
     setSignedOut(false);
+    setMailboxUnavailable(false);
     setOffline(false);
     setLoadError(!r.ok);
     if (r.ok) {
@@ -62,7 +73,7 @@ export function useMail(email: string) {
     }
     if (r.ok) setSavedAt(Date.now());
     return r.ok;
-  }, []);
+  }, [mailboxFetch, cacheAllowed]);
 
   // Scrolling near the end loads the next older page (#11).
   const olderBusy = useRef(false);
@@ -72,8 +83,8 @@ export function useMail(email: string) {
     olderBusy.current = true;
     setLoadingOlder(true);
     try {
-      const r = await fetch(`/api/emails?before=${encodeURIComponent(cursor)}&limit=${PAGE_SIZE}`);
-      if (r.status === 401) setSignedOut(true);
+      const r = await mailboxFetch(`/api/emails?before=${encodeURIComponent(cursor)}&limit=${PAGE_SIZE}`);
+      if (r.status === 401 || r.status === 403) { await load(); return; }
       if (r.ok) {
         const j = await r.json();
         const page: EmailRow[] = j.emails ?? [];
@@ -87,12 +98,12 @@ export function useMail(email: string) {
       olderBusy.current = false;
       setLoadingOlder(false);
     }
-  }, []);
+  }, [mailboxFetch, load]);
 
   // Show the saved inbox at once, then fetch the real one.
   useEffect(() => {
     try {
-      const c = unpackCache<EmailRow>(localStorage.getItem(cacheKey(email)), Date.now());
+      const c = cacheAllowed && unpackCache<EmailRow>(localStorage.getItem(cacheKey(email)), Date.now());
       if (c) {
         setMails((l) => l ?? c.mails);
         setDue((l) => (l.length ? l : c.due));
@@ -104,23 +115,24 @@ export function useMail(email: string) {
       // #80: only the installed app may keep pages for offline use
       if (isInstalledApp()) navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ type: "installed" })).catch(() => {});
     }
-  }, [email]);
+  }, [email, cacheAllowed]);
   // Keep the saved copy up to date with what's on screen (read, done, moved).
   useEffect(() => {
-    if (!mails || offline || !isInstalledApp()) return;
+    if (!cacheAllowed || !mails || offline || !isInstalledApp()) return;
     const t = setTimeout(() => {
       try {
         localStorage.setItem(cacheKey(email), packCache(mails, due, savedAt ?? Date.now()));
       } catch {}
     }, 800);
     return () => clearTimeout(t);
-  }, [mails, due, offline, savedAt, email]);
+  }, [mails, due, offline, savedAt, email, cacheAllowed]);
 
-  return { loadError, signedOut, mails, setMails, more, loadingOlder, due, setDue, reauth, setReauth, syncProblem, aiConsent, setAiConsent, offline, setOffline, savedAt, load, loadOlder };
+  return { loadError, signedOut, mailboxUnavailable, mails, setMails, more, loadingOlder, due, setDue, reauth, setReauth, syncProblem, aiConsent, setAiConsent, offline, setOffline, savedAt, load, loadOlder };
 }
 
 /** Search covers all stored mail on the server, not only the loaded pages (#11). */
 export function useSearch(query: string) {
+  const mailboxFetch = useMailboxFetch();
   const [hits, setHits] = useState<EmailRow[] | null>(null);
   const [searching, setSearching] = useState(false);
   useEffect(() => {
@@ -136,7 +148,7 @@ export function useSearch(query: string) {
     setSearching(true);
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/emails?q=${encodeURIComponent(q)}&limit=200`, { signal: ctl.signal });
+        const r = await mailboxFetch(`/api/emails?q=${encodeURIComponent(q)}&limit=200`, { signal: ctl.signal });
         if (r.ok) {
           const emails = (await r.json()).emails ?? [];
           if (!ctl.signal.aborted) setHits(emails);
@@ -148,6 +160,6 @@ export function useSearch(query: string) {
       ctl.abort();
       clearTimeout(t);
     };
-  }, [query]);
+  }, [query, mailboxFetch]);
   return { hits, setHits, searching };
 }

@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/auth";
+import { pilotConfig } from "@/lib/google-config";
+import { requestMailbox } from "@/lib/mailboxes";
 import { GMAIL_DOWN, fromGoogle, serverError } from "@/lib/api-error";
 import { db } from "@/lib/supabase";
 import { claimSync, claimSyncLater, finishSync, finishSyncLater, syncUser } from "@/lib/sync";
 import { AccessRevoked } from "@/lib/gmail";
 import { limited } from "@/lib/rate-limit";
-import { dueForSync } from "@/lib/schedule";
+import { dueForSync, type SyncCandidate } from "@/lib/schedule";
 import { markSeen, notifyStudent } from "@/lib/notify";
 import { purgeIfDue } from "@/lib/retention";
 import { timingSafeEqual } from "node:crypto";
@@ -23,9 +24,9 @@ export const maxDuration = 120;
 
 // POST: the refresh button and auto-refresh in the app. Syncs the signed-in student.
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   // #21: the app first runs a quick sync and shows the new mail, then starts ?phase=later
   // (AI re-checks, Gmail labels) without waiting for it.
   if (req.nextUrl.searchParams.get("phase") === "later") {
@@ -75,18 +76,31 @@ export async function GET(req: NextRequest) {
   }
   const started = Date.now();
   // #82: every student, a page at a time (one select stops at 1,000 rows)
-  let { data: users, error } = await allRows<{ email: string; last_synced_at: string | null; last_seen_at: string | null; access_revoked: boolean | null }>((a, b) =>
-    db.from("users").select("email, last_synced_at, last_seen_at, access_revoked").order("email").range(a, b),
+  const scopeColumns = "email, last_synced_at, last_seen_at, access_revoked";
+  type Candidate = SyncCandidate & { mailbox_owner?: string | null; mailbox_id?: string; mailbox_removing?: boolean };
+  let { data: users, error } = await allRows<Candidate>((a, b) =>
+    db.from("users").select("email, last_synced_at, last_seen_at, access_revoked, mailbox_owner, mailbox_id, mailbox_removing").order("email").range(a, b),
   );
-  if (error) {
-    // Database not updated yet (no last_seen_at): treat everyone as daily.
-    const r = await allRows<{ email: string; last_synced_at: string | null }>((a, b) => db.from("users").select("email, last_synced_at").order("email").range(a, b));
+  if (error?.code === "42703") {
+    const legacy = await allRows<Candidate>((a, b) =>
+      db.from("users").select(scopeColumns).order("email").range(a, b),
+    );
+    users = legacy.data;
+    error = legacy.error;
+  }
+  if (error?.code === "42703") {
+    const r = await allRows<{ email: string; last_synced_at: string | null }>((a, b) =>
+      db.from("users").select("email, last_synced_at").order("email").range(a, b),
+    );
     users = (r.data ?? []).map((u) => ({ ...u, last_seen_at: null, access_revoked: null }));
     error = r.error;
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const queue = dueForSync(users ?? [], started);
+  const pilot = pilotConfig();
+  const enabled = (users ?? []).filter((u) => !u.mailbox_removing &&
+    (!u.mailbox_owner || pilot?.accounts.get(u.mailbox_owner)?.has(u.email)));
+  const queue = dueForSync(enabled, started);
   const results: { email: string; fetched?: number; notified?: number; error?: string }[] = [];
   // #36: several students at once (each student's own Gmail limits are separate), within the budget.
   const processed = new Set<string>();
@@ -102,7 +116,7 @@ export async function GET(req: NextRequest) {
       }
       try {
         const r = await syncUser(u.email);
-        results.push({ email: mask(u.email), fetched: r.fetched, notified: await notifyStudent(u.email) });
+        results.push({ email: mask(u.email), fetched: r.fetched, notified: await notifyStudent(u.email, Date.now(), u.mailbox_id ?? undefined) });
       } catch (e) {
         // Revoked Google access is flagged by syncUser, so that student is skipped from now on.
         // Any other failure: try again next round. last_synced_at is NOT moved, or mail in the
@@ -116,13 +130,12 @@ export async function GET(req: NextRequest) {
   };
   await Promise.all(Array.from({ length: PARALLEL_STUDENTS }, worker));
   // Deadline reminders for students who weren't due for a sync this round.
-  const synced = new Set(processed);
-  for (const u of users ?? []) if (u.access_revoked) synced.add(u.email); // no reminders for students who left
+  const canNotify = new Map(enabled.filter((u) => !u.access_revoked).map((u) => [u.email, u]));
   let reminders = 0;
   const { data: subscribed } = await allRows<{ user_email: string }>((a, b) => db.from("push_subscriptions").select("user_email").order("endpoint").range(a, b));
   for (const email of new Set((subscribed ?? []).map((s) => s.user_email as string))) {
-    if (synced.has(email) || Date.now() - started > BUDGET_MS + 20_000) continue;
-    reminders += await notifyStudent(email);
+    if (processed.has(email) || !canNotify.has(email) || Date.now() - started > BUDGET_MS + 20_000) continue;
+    reminders += await notifyStudent(email, Date.now(), canNotify.get(email)?.mailbox_id ?? undefined);
   }
   // #38, #90: drop mail previews older than 6 months (not the ones a student moved), once a day
   const purged = await purgeIfDue();

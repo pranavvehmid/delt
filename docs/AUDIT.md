@@ -323,3 +323,5 @@ Each closed on GitHub with its commit and test.
 - #235 Banners stack above the list
 
 - #262 — Verified personal and club rules-only sorting in sync and the operator re-sort. The regression uses matching message IDs in two mailboxes and covers saved AI consent and keys. Linking and live pilot checks remain open.
+
+- #262 — Added pilot mailbox checks for the verified Google identity, per-route ownership, concurrent tabs, offline previews, same-ID attachments, and selected-grant removal. The pilot still needs an authorized External project and a live two-mailbox smoke.

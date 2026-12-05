@@ -61,16 +61,18 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
   const { data: user, error } = await D.db.from("users").select("*").eq("email", email).single();
   if (error || !user) throw new Error(`No saved Google account for ${email}. Sign in again.`);
 
+  if (user.mailbox_removing) throw new Error("Mailbox removal is in progress.");
+
   let token: string;
   try {
     token = await D.getAccessToken(user.refresh_token);
     // Rows saved before #27 (plain text), or with an old key: re-encrypt now, on the server that owns the key.
     if (needsReseal(user.refresh_token)) {
       const plain = openToken(user.refresh_token);
-      if (plain) await D.db.from("users").update({ refresh_token: seal(plain) }).eq("email", email);
+      if (plain) await D.db.from("users").update({ refresh_token: seal(plain) }).eq("email", email).eq("refresh_token", user.refresh_token);
     }
   } catch (e) {
-    if (e instanceof AccessRevoked) await markRevoked(email);
+    if (e instanceof AccessRevoked) await markRevoked(email, user.refresh_token);
     throw e;
   }
   const policy = mailboxPolicy(user.email);
@@ -351,8 +353,8 @@ export async function finishSyncLater(email: string) {
 
 /** Issue #10: remember that Google access is gone, so the app asks the student to sign in
  *  again and background sync stops trying. Cleared on the next sign-in (auth.ts). */
-export async function markRevoked(email: string) {
-  await D.db.from("users").update({ access_revoked: true }).eq("email", email); // no-op on an older database
+export async function markRevoked(email: string, refresh: string) {
+  await D.db.from("users").update({ access_revoked: true }).eq("email", email).eq("refresh_token", refresh); // no-op on an older database
 }
 
 // ---------- shared Gemini key cooldown, stored in app_state so every sync sees it ----------

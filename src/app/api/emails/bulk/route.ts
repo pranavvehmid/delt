@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { serverError } from "@/lib/api-error";
 import { db, type Priority } from "@/lib/supabase";
 import { batchModify, ensureLabels, getAccessToken, LABEL_NAMES } from "@/lib/gmail";
@@ -18,9 +18,9 @@ const Bulk = z.object({
 const ID_CHUNK = 200;
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "bulk");
   if (tooMany) return tooMany;
 

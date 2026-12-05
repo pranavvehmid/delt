@@ -2,6 +2,7 @@
 
 // Checking Gmail for new mail: on open, every 5 minutes, on coming back to the app, and
 // when the connection returns. Only one open tab checks at a time (#30).
+import { useMailboxFetch } from "./mailbox-selection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToastMsg } from "./toast";
 import { syncFailureText } from "@/lib/sync-message";
@@ -13,34 +14,38 @@ type Deps = {
   setReauth: (on: boolean) => void;
   setOffline: (on: boolean) => void;
   say: (t: ToastMsg) => void;
+  storageMailbox?: string;
 };
 
-export function useSync({ load, setReauth, setOffline, say }: Deps) {
+export function useSync({ load, setReauth, setOffline, say, storageMailbox }: Deps) {
+  const mailboxFetch = useMailboxFetch();
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [backlog, setBacklog] = useState(0); // #56: a big first sync is still bringing in older mail
   const syncedRef = useRef<number | null>(null);
   syncedRef.current = syncedAt;
   const busy = useRef(false);
+  const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sync = useCallback(
     async (loud = false, force = false) => {
       if (busy.current) return;
       // A tap on ↻, or fetching the rest of a big first sync, always goes through.
       try {
-        const last = Number(localStorage.getItem("delt-sync-at") || 0);
+        const key = storageMailbox ? `delt-sync-at:${storageMailbox}` : "delt-sync-at";
+        const last = Number(localStorage.getItem(key) || 0);
         if (!loud && !force && Date.now() - last < 60_000) return;
-        localStorage.setItem("delt-sync-at", String(Date.now()));
+        localStorage.setItem(key, String(Date.now()));
       } catch {}
       busy.current = true;
       setSyncing(true);
       // #150: what failed, so the message names the right side (no answer, DELT, or Gmail)
       let failed: { status: number | null; error?: string } = { status: null };
       try {
-        const r = await fetch("/api/sync", { method: "POST" });
+        const r = await mailboxFetch("/api/sync", { method: "POST" });
         const d = await r.json().catch(() => ({}));
         if (d.reauth) setReauth(true);
         // #152: signed out: load() puts up the Sign in again banner; no "Couldn't reach Gmail"
-        if (r.status === 401) return void (await load());
+        if (r.status === 401 || r.status === 403) return void (await load());
         if (r.status === 429) {
           // another check for this student is running or just ran: nothing to do
           if (loud) say({ text: "Already checking for mail" });
@@ -59,13 +64,13 @@ export function useSync({ load, setReauth, setOffline, say }: Deps) {
         setSyncedAt(Date.now());
         // AI re-checks and Gmail labels run after, without holding up the list (#21)
         if (!d.reauth && !d.backlog)
-          fetch("/api/sync?phase=later", { method: "POST", keepalive: true })
+          mailboxFetch("/api/sync?phase=later", { method: "POST", keepalive: true })
             .then((r) => r.json())
             .then((x) => x?.resorted > 0 && load(true))
             .catch(() => {});
         // A big first sync comes in batches (#28): fetch the rest once the 10 s gap has passed.
         setBacklog(d.backlog ?? 0);
-        if (d.backlog > 0) setTimeout(() => sync(false, true), 11_000);
+        if (d.backlog > 0) retry.current = setTimeout(() => sync(false, true), 11_000);
         if (!d.reauth && (loud || d.fetched > 0)) say({ text: d.fetched > 0 ? `${d.fetched} new mail${d.fetched > 1 ? "s" : ""}` : "No new mail" });
       } catch {
         if (!navigator.onLine) setOffline(true);
@@ -75,7 +80,7 @@ export function useSync({ load, setReauth, setOffline, say }: Deps) {
         setSyncing(false);
       }
     },
-    [load, setReauth, setOffline, say],
+    [load, setReauth, setOffline, say, mailboxFetch, storageMailbox],
   );
 
   useEffect(() => {
@@ -99,6 +104,7 @@ export function useSync({ load, setReauth, setOffline, say }: Deps) {
     window.addEventListener("online", up);
     return () => {
       clearInterval(auto);
+      clearTimeout(retry.current);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("offline", down);
       window.removeEventListener("online", up);

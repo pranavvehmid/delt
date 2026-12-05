@@ -2,21 +2,7 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { db } from "@/lib/supabase";
 import { seal } from "@/lib/secret";
-
-// gmail.modify = read mail, change labels, read/unread, move to Trash. It can't delete permanently.
-// DELT itself only reads, labels and marks read/unread (see /privacy).
-const SCOPES = [
-  "openid",
-  "email",
-  "profile",
-  "https://www.googleapis.com/auth/gmail.modify",
-].join(" ");
-
-// Email domains allowed to sign in. Every VIT student and staff account by default.
-const allowedDomains = (process.env.ALLOWED_DOMAINS ?? "vitstudent.ac.in,vit.ac.in")
-  .split(",")
-  .map((d) => d.trim().toLowerCase())
-  .filter(Boolean);
+import { campusDomains, GOOGLE_SCOPES } from "@/lib/google-config";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // #138: sign-in problems land back on DELT's own page with a message, not a bare error page
@@ -25,7 +11,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Google({
       authorization: {
         params: {
-          scope: SCOPES,
+          scope: GOOGLE_SCOPES,
           access_type: "offline", // gives a refresh token for background sync
           prompt: "consent",
         },
@@ -33,9 +19,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    signIn({ user }) {
-      const domain = (user.email ?? "").toLowerCase().split("@")[1] ?? "";
-      return allowedDomains.includes(domain);
+    signIn({ profile }) {
+      const email = typeof profile?.email === "string" ? profile.email.toLowerCase() : "";
+      const [local, domain, extra] = email.split("@");
+      return profile?.email_verified === true && !!local && extra === undefined && campusDomains().includes(domain);
     },
     async jwt({ token, account }) {
       // Runs right after Google sign-in: keep the refresh token in the database.

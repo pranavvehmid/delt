@@ -1,10 +1,14 @@
 import { auth, signIn, signOut } from "@/auth";
 import InboxApp from "./inbox-app";
 import { db } from "@/lib/supabase";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { pilotConfig } from "@/lib/google-config";
+import { linkedMailboxes, primaryMailbox, resolveMailbox } from "@/lib/mailboxes";
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ deleted?: string; error?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ deleted?: string; error?: string; mailbox?: string | string[]; link?: string }> }) {
   const session = await auth();
-  const { deleted, error } = await searchParams;
+  const { deleted, error, mailbox: selected, link } = await searchParams;
   // #130: signed in on this device, but the account was deleted on another one: start again
   let gone = false;
   if (session?.user?.email) {
@@ -85,19 +89,39 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
     );
   }
 
+  const owner = session.user.email.toLowerCase();
+  const primary = primaryMailbox(owner);
+  const approved = pilotConfig()?.accounts.get(owner);
+  // Pilot pages have an explicit mailbox in the URL, including the campus inbox.
+  if (approved && selected === undefined) redirect(`/?mailbox=${primary.id}${link === "failed" ? "&link=failed" : ""}`);
+  const mailbox = typeof selected === "string" ? await resolveMailbox(owner, selected, true) : selected === undefined ? primary : null;
+  if (!mailbox) return (
+    <main className="signin">
+      <div className="signin-card">
+        <h1>Mailbox unavailable</h1>
+        <Link className="getapp" href="/">Open your campus inbox</Link>
+      </div>
+    </main>
+  );
+  const mailboxes = approved ? [primary, ...await linkedMailboxes(owner, approved)] : undefined;
   // "A B STUDENT NAME 26BCE0001" -> "Student": first real word, no initials or register number.
   const first = (session.user.name ?? "").split(/\s+/).find((w) => w.length > 1 && !/\d/.test(w)) ?? "there";
   const name = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
 
   return (
     <InboxApp
-      email={session.user.email}
+      key={mailbox.id}
+      email={mailbox.email}
+      mailboxId={mailbox.id}
+      mailboxes={mailboxes}
+      linked={mailbox.linked}
+      linkFailed={link === "failed"}
       name={name}
       signOutAction={async () => {
         "use server";
         await signOut();
       }}
-      signInAction={async () => {
+      signInAction={mailbox.linked ? undefined : async () => {
         "use server";
         await signIn("google");
       }}
