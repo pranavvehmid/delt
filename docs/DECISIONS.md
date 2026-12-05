@@ -2,6 +2,8 @@
 
 One line each: what, and why. Newest first.
 
+- 2026-12-05 For #262, use the saved mailbox address to select a deterministic classification policy. Keep the existing VIT rules and use a precedence table for personal mail while the proposed pilot weights await evaluation.
+
 - 2026-11-07 Glyph needs 4 full mails (not 5) visible at 1366x657: its outlined cards are ~100px by design; squashing them would break the look.
 - 2026-11-07 On laptops, Glyph's filter chips drop their counts to fit one line; counts stay in day headings and "Unread only".
 - 2026-11-07 The empty laptop pane shows a "Today" overview rather than auto-opening a mail, so nothing is marked read without a click.

@@ -2,6 +2,9 @@
 
 Newest first. Commit SHAs in brackets.
 
+## 2026-12-05
+- Added mailbox-specific rules and AI prompts as groundwork for personal and club Gmail (#262).
+
 ## 2026-11-19
 - Grid pairs wide display type with a handwritten overview title accent and keeps the
   navigation within a 320px viewport. Grid and Minimal use written priority labels (#100).
