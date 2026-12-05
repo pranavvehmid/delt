@@ -2,6 +2,10 @@
 
 Short notes on what runs under the hood. Newest first.
 
+## Linked Gmail mailboxes (#262)
+
+The VIT session identifies the owner. A separate Google OAuth flow binds the verified external identity to the approved owner and seals its refresh token with the issuing client ID. Existing campus grants still use the campus client. The app passes the selected mailbox through the tab's URL and every scoped request. The server looks up the selection under the signed-in owner, then uses that mailbox's existing mail, sync and settings boundaries. The pilot does not persist pages or private previews for offline use. Removing a linked mailbox pauses it, revokes its grant and deletes its rows in a single database cascade.
+
 ## Mailbox-specific sorting (#262)
 
 The app's quick and deferred sync use the authenticated session email to find the saved Google user. Scheduled sync gets the same address from the saved users table. Both sync and the operator re-sort use the saved address to select rules. Normal sync reads correction history, consent and usage separately for each mailbox. Only campus mail is eligible for a Gemini recheck after consent. The Gemini entry point rejects personal and club mail before making a request. The operator re-sort leaves manual moves and corrections in place, including ones made while the command runs.

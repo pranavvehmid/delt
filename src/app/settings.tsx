@@ -2,18 +2,20 @@
 
 // Settings sheet: phone notifications (#6), AI sorting key (#3), help links (#1),
 // and deleting everything DELT keeps about you (#9).
+import { useMailboxFetch } from "./mailbox-selection";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialog } from "./use-dialog";
 import PushSetting from "./settings-push";
 import AiSetting from "./settings-ai";
-import { clearOffline } from "@/lib/offline";
+import { clearOffline, clearMailboxOffline } from "@/lib/offline";
 import { pileLabel, type SenderRule } from "@/lib/inbox";
 import { KEY, parsePrefs } from "@/lib/prefs";
 
 const REPO = "https://github.com/pranavvehmid/delt";
 
-export default function Settings({ open, onClose, onToast, section }: { open: boolean; onClose: () => void; onToast: (t: string) => void; section?: "data" | "rules" }) {
+export default function Settings({ open, onClose, onToast, section, email, linked = false }: { email: string; linked?: boolean; open: boolean; onClose: () => void; onToast: (t: string) => void; section?: "data" | "rules" }) {
+  const mailboxFetch = useMailboxFetch();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dropLabels, setDropLabels] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -25,12 +27,12 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
   useDialog(box, open, onClose);
 
   const loadRules = useCallback(async () => {
-    const r = await fetch("/api/rules");
+    const r = await mailboxFetch("/api/rules");
     setRules(r.ok ? (await r.json()).rules ?? [] : []);
-  }, []);
+  }, [mailboxFetch]);
   async function forget(rule: SenderRule) {
     setRules((l) => l?.filter((x) => x.from !== rule.from) ?? null);
-    const r = await fetch(`/api/rules?from=${encodeURIComponent(rule.from)}`, { method: "DELETE" });
+    const r = await mailboxFetch(`/api/rules?from=${encodeURIComponent(rule.from)}`, { method: "DELETE" });
     if (!r.ok) {
       onToast("Couldn't remove that rule");
       return loadRules();
@@ -48,7 +50,7 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
   async function downloadData() {
     setDownloading(true);
     try {
-      const response = await fetch("/api/account", { cache: "no-store" });
+      const response = await mailboxFetch("/api/account", { cache: "no-store" });
       if (!response.ok) throw new Error("Export failed");
       const data = await response.json();
       try {
@@ -71,18 +73,19 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
 
   async function deleteEverything() {
     setDeleting(true);
-    try {
-      // turn off this phone's notifications too
-      const reg = await navigator.serviceWorker?.getRegistration("/");
-      await (await reg?.pushManager.getSubscription())?.unsubscribe();
-    } catch {}
-    const r = await fetch("/api/account", { method: "DELETE", body: JSON.stringify({ removeLabels: dropLabels }) });
+    const r = await mailboxFetch("/api/account", { method: "DELETE", body: JSON.stringify({ removeLabels: dropLabels }) });
     if (!r.ok) {
       setDeleting(false);
-      return onToast("Couldn't delete. Try again in a minute.");
+      const result = await r.json().catch(() => null);
+      return onToast(result?.error ?? "Couldn't delete. Try again in a minute.");
     }
-    await clearOffline(); // the inbox saved on this phone goes too
-    location.href = "/?deleted=1";
+    if (linked) {
+      clearMailboxOffline(email);
+      location.href = "/";
+    } else {
+      await clearOffline();
+      location.href = "/?deleted=1";
+    }
   }
 
   if (!open) return null;
@@ -101,7 +104,7 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
         </header>
 
         <PushSetting onToast={onToast} />
-        <AiSetting onToast={onToast} />
+        {linked ? <p className="set-block muted">This mailbox uses rules-only sorting.</p> : <AiSetting onToast={onToast} />}
 
         <div className="set-block" ref={rulesBlock}>
           <b>Your sorting rules</b>
@@ -147,15 +150,16 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
         <div className="set-block danger" ref={dataBlock}>
           <b>Your data</b>
           <small className="muted">
-            DELT keeps your Google sign-in token and a short preview of each mail (sender, subject, a line of text). Deleting removes all of it, signs you out and
-            cancels DELT&apos;s access to your Gmail. Your mail itself stays in Gmail.
+            {linked
+              ? `Disconnect ${email} to remove its saved previews, settings and Google access. Mail stays in Gmail.`
+              : "Deleting your DELT data removes your saved previews and Google access, and signs you out. Mail stays in Gmail."}
           </small>
           <button className="pillbtn" onClick={downloadData} disabled={downloading}>
-            {downloading ? "Preparing download…" : "Download my data"}
+            {downloading ? "Preparing download…" : linked ? "Download mailbox data" : "Download my data"}
           </button>
           {!confirmDelete ? (
             <button className="pillbtn" onClick={() => setConfirmDelete(true)}>
-              Delete my data
+              {linked ? "Disconnect mailbox" : "Delete my data"}
             </button>
           ) : (
             <div className="confirm" role="group" aria-label="Confirm delete">
@@ -166,7 +170,7 @@ export default function Settings({ open, onClose, onToast, section }: { open: bo
               <p>This can&apos;t be undone.</p>
               <div>
                 <button className="pillbtn on" onClick={deleteEverything} disabled={deleting}>
-                  {deleting ? "Deleting…" : "Delete everything"}
+                  {deleting ? "Removing…" : linked ? "Disconnect and delete data" : "Delete everything"}
                 </button>
                 <button className="pillbtn" onClick={() => setConfirmDelete(false)} disabled={deleting}>
                   Cancel

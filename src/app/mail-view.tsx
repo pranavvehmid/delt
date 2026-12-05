@@ -2,7 +2,8 @@
 
 // One mail, full screen. Everything about it in one place: pile, deadline,
 // summary, then the original mail read live from Gmail (never stored).
-import { useEffect, useRef, useState } from "react";
+import { MailboxSelection, useMailboxFetch } from "./mailbox-selection";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { EmailRow, Priority } from "@/lib/supabase";
 import type { FullMessage } from "@/lib/gmail";
 import MailFrame from "./mail-frame";
@@ -18,7 +19,7 @@ import { useDialog } from "./use-dialog";
 const covered = () => !!document.querySelector('[aria-modal="true"]:not(.mailview)');
 
 export default function MailView({
-  id, row, now, gmailLink, onClose, onPatch, onReauth, restoreFocus, pane = false, onStep, position,
+  id, row, now, gmailLink, onClose, onPatch, onReauth, onSessionLost, restoreFocus, pane = false, onStep, position,
 }: {
   id: string;
   row: EmailRow | null;
@@ -27,6 +28,7 @@ export default function MailView({
   onClose: () => void;
   onPatch: (p: { read?: boolean; is_done?: boolean; priority?: Priority; deadline?: null }) => void;
   onReauth?: () => void;
+  onSessionLost?: () => Promise<boolean>;
   restoreFocus?: () => HTMLElement | null;
   /** #48: on wide screens the mail sits beside the list instead of covering it */
   pane?: boolean;
@@ -34,6 +36,8 @@ export default function MailView({
   onStep?: (dir: 1 | -1) => boolean;
   position?: { index: number; total: number } | null;
 }) {
+  const mailboxFetch = useMailboxFetch();
+  const mailbox = useContext(MailboxSelection);
   const [msg, setMsg] = useState<FullMessage | null>(null);
   const [error, setError] = useState("");
   const [tries, setTries] = useState(0);
@@ -71,12 +75,13 @@ export default function MailView({
     let alive = true;
     setMsg(null);
     setError("");
-    fetch(`/api/emails/${encodeURIComponent(id)}`)
+    mailboxFetch(`/api/emails/${encodeURIComponent(id)}`)
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!alive) return;
         if (r.ok) setMsg(d);
         else {
+          if (r.status === 401 || r.status === 403) void onSessionLost?.();
           if (d.reauth) onReauth?.();
           setError(r.status === 401 ? "You've been signed out. Reload and sign in again." : d.error ?? "Gmail didn't return this mail.");
         }
@@ -86,7 +91,7 @@ export default function MailView({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, tries]);
+  }, [id, tries, mailboxFetch]);
 
   // Lock the page behind (Esc and focus are handled by useDialog).
   useEffect(() => {
@@ -211,7 +216,7 @@ export default function MailView({
                 <span className="sk" style={{ width: "40%" }} />
               </div>
             ) : (
-              <MailFrame key={id} id={id} msg={msg} />
+              <MailFrame mailbox={mailbox} key={id} id={id} msg={msg} />
             )}
           </div>
 

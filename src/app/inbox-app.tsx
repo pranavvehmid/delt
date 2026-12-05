@@ -28,20 +28,50 @@ import { useMail, useSearch } from "./use-mail";
 import { useMailActions, type Patch } from "./use-mail-actions";
 import { PULL_AT, goTab, restoreScroll, usePullToRefresh, useRoute, useSwipeHint, useWide } from "./use-screen";
 import { useNow, useSync } from "./use-sync";
+import { MailboxSelection } from "./mailbox-selection";
+import type { Mailbox } from "@/lib/mailboxes";
 
-type Props = { email: string; name: string; signOutAction: () => Promise<void>; signInAction?: () => Promise<void> };
+type Props = {
+  email: string;
+  name: string;
+  mailboxId?: string;
+  mailboxes?: Mailbox[];
+  linked?: boolean;
+  linkFailed?: boolean;
+  mailboxPath?: string;
+  signOutAction: () => Promise<void>;
+  signInAction?: () => Promise<void>;
+};
 
-export default function InboxApp({ email, name, signOutAction, signInAction }: Props) {
+export default function InboxApp(props: Props) {
+  return <MailboxSelection.Provider value={props.mailboxId}><MailboxInbox key={props.mailboxId} {...props} /></MailboxSelection.Provider>;
+}
+
+function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkFailed, mailboxPath, signOutAction, signInAction }: Props) {
+  const pilot = !!mailboxes;
+  const storageMailbox = pilot ? mailboxId : undefined;
   const [toast, setToast] = useToast();
-  const data = useMail(email);
+  const data = useMail(email, !mailboxes);
   const { mails, due, offline, load, setReauth, setOffline, loadError } = data;
+  const accessLost = data.mailboxUnavailable || (pilot && data.signedOut);
   const [filters, setFiltersState] = useState<Filters>({ pile: "all", unreadOnly: false, query: "" });
   const setFilters = useCallback((f: Partial<Filters>) => setFiltersState((s) => ({ ...s, ...f })), []);
   const { pile, unreadOnly, query } = filters;
   const { hits, setHits, searching } = useSearch(query);
-  const { sync, syncing, syncedAt, backlog } = useSync({ load, setReauth, setOffline, say: setToast });
+  const { sync, syncing, syncedAt, backlog } = useSync({ load, setReauth, setOffline, say: setToast, storageMailbox });
   const now = useNow();
-  const route = useRoute();
+  const route = useRoute(storageMailbox);
+  useEffect(() => {
+    if (!pilot) return;
+    const restored = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); };
+    const signedOut = (e: StorageEvent) => { if (e.key === "delt-signed-out") location.replace("/"); };
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("storage", signedOut);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("storage", signedOut);
+    };
+  }, [pilot]);
   const wide = useWide();
   const [swipeHint, dismissSwipeHint] = useSwipeHint();
   const look = useLook();
@@ -51,7 +81,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
   const [commandsOpen, setCommandsOpen] = useState(false);
   const openCommands = useCallback(() => setCommandsOpen(true), []);
   const [searchOpen, setSearchOpen] = useState(false); // #102: phones only
-  const { findMail, patch, markAllRead, answerAi } = useMailActions({ ...data, hits, setHits, say: setToast });
+  const { findMail, patch, markAllRead, answerAi } = useMailActions({ ...data, hits: accessLost ? null : hits, setHits, say: setToast });
 
   const loudSync = useCallback(() => sync(true), [sync]);
   const pull = usePullToRefresh(!route.mailId && route.tab === "inbox", loudSync);
@@ -60,7 +90,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
   const openedFrom = useRef<string | null>(null);
   const openMail = (m: EmailRow, step = false) => {
     openedFrom.current = m.id;
-    sessionStorage.setItem("delt-tab", route.tab);
+    sessionStorage.setItem(storageMailbox ? `delt-tab:${storageMailbox}` : "delt-tab", route.tab);
     // stepping to the next/previous mail replaces the entry, so Back still returns to the list (#49)
     // #196: in the laptop pane, switching from one open mail to another replaces the entry too,
     // so Back leaves the mail instead of walking through every one you opened
@@ -89,7 +119,8 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
   const counts = useMemo(() => pileCounts(all), [all]);
   // #211: the badge says something needs you: unread Urgent and Priority only, not promotions
   const badge = counts.very_important.unread + counts.priority.unread;
-  const searchable = useMemo(() => (hits ? mergeMore(all, hits) : all), [all, hits]);
+  const visibleHits = accessLost ? null : hits;
+  const searchable = useMemo(() => (visibleHits ? mergeMore(all, visibleHits) : all), [all, visibleHits]);
   const shown = useMemo(() => filterMail(searchable, { pile, unreadOnly, query }), [searchable, pile, unreadOnly, query]);
   // #23: in All (no search), what needs you comes first; those mails move up instead of repeating
   const pinned = useMemo(() => (pile === "all" && !query.trim() ? needsYou(shown, now) : []), [pile, query, shown, now]);
@@ -102,25 +133,25 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
   const filtersLoaded = useRef(false);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("delt-filters") || "{}");
-      const query = sessionStorage.getItem("delt-query") || "";
+      const saved = JSON.parse(localStorage.getItem(`delt-filters${storageMailbox ? ":" + storageMailbox : ""}`) || "{}");
+      const query = sessionStorage.getItem(`delt-query${storageMailbox ? ":" + storageMailbox : ""}`) || "";
       setFilters({ ...(["all", "very_important", "priority", "later", "noise"].includes(saved.pile) ? { pile: saved.pile } : {}), unreadOnly: saved.unreadOnly === true, query });
     } catch {}
     filtersLoaded.current = true;
-  }, [setFilters]);
+  }, [setFilters, storageMailbox]);
   useEffect(() => {
     if (!filtersLoaded.current) return;
     try {
-      localStorage.setItem("delt-filters", JSON.stringify({ pile: filters.pile, unreadOnly: filters.unreadOnly }));
-      sessionStorage.setItem("delt-query", filters.query);
+      localStorage.setItem(`delt-filters${storageMailbox ? ":" + storageMailbox : ""}`, JSON.stringify({ pile: filters.pile, unreadOnly: filters.unreadOnly }));
+      sessionStorage.setItem(`delt-query${storageMailbox ? ":" + storageMailbox : ""}`, filters.query);
     } catch {}
-  }, [filters]);
+  }, [filters, storageMailbox]);
   // #197: coming back to a tab returns to where you were on it
   const firstTab = useRef(true);
   useEffect(() => {
     if (firstTab.current) return void (firstTab.current = false);
-    restoreScroll(route.tab);
-  }, [route.tab]);
+    restoreScroll(route.tab, storageMailbox);
+  }, [route.tab, storageMailbox]);
   // #221: play the Grid entrance once per local day, when there is mail to show.
   const gridIntroPlayed = useRef(false);
   const hasMail = shown.length > 0;
@@ -167,7 +198,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
       aria-label="Search mail"
       aria-expanded={searchOpen || !!query}
       onClick={() => {
-        if (route.tab !== "inbox") goTab("inbox");
+        if (route.tab !== "inbox") goTab("inbox", storageMailbox);
         setSearchOpen(true);
         document.getElementById("search")?.focus();
       }}
@@ -177,7 +208,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
   );
   function searchFromCommands(q?: string) {
     if (q !== undefined) setFilters({ query: q, pile: "all", unreadOnly: false });
-    if (route.tab !== "inbox" || route.mailId) goTab("inbox");
+    if (route.tab !== "inbox" || route.mailId) goTab("inbox", storageMailbox);
     setSearchOpen(true);
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Search mail"]')?.focus()));
   }
@@ -211,18 +242,18 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
         {wide && route.mailId && <button onClick={focusMail}>Skip to open mail</button>}
       </div>
       <header className="appbar">
-        <a href="#/inbox" className="logo" onClick={() => goTab("inbox")} aria-label="DELT inbox">
+        <a href="#/inbox" className="logo" onClick={() => goTab("inbox", storageMailbox)} aria-label="DELT inbox">
           <span>DELT</span>
           <i />
         </a>
         {/* #76: on wide screens the bar spans the window and holds the sections and search */}
-        {wide && <TopTabs tab={route.tab} unread={badge} dueCount={dueCount} />}
+        {wide && <TopTabs mailbox={storageMailbox} tab={route.tab} unread={badge} dueCount={dueCount} />}
         {wide && (
           <SearchBox
             query={query}
             onChange={(q) => {
               setFilters({ query: q });
-              if (route.tab !== "inbox") goTab("inbox");
+              if (route.tab !== "inbox") goTab("inbox", storageMailbox);
             }}
           />
         )}
@@ -240,11 +271,13 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
         <div className="appbar-r">
           {!wide && look !== "minimal" && searchButton}
           <Appearance />
-          <AccountMenu name={name} email={email} signOutAction={signOutAction} onSettings={openSettings} onCommands={openCommands} />
+          <AccountMenu mailboxPath={mailboxPath} activeMailbox={mailboxId} mailboxes={mailboxes} linked={linked} name={name} email={email} signOutAction={signOutAction} onSettings={openSettings} onCommands={openCommands} />
         </div>
       </header>
 
-      <Banners aiConsent={data.aiConsent} onAnswerAi={answerAi} offline={offline} savedAt={data.savedAt} now={now} reauth={data.reauth} signedOut={data.signedOut} signInAction={signInAction} />
+      {linkFailed && <p className="note" role="alert">Gmail couldn&apos;t be connected. Use an approved account and allow mailbox access.</p>}
+      {pilot && <p className="mailbox-active">Mailbox <strong>{email}</strong></p>}
+      <Banners mailboxUnavailable={data.mailboxUnavailable} reconnect={linked ? `/api/mailboxes/connect?reauth=${mailboxId}` : undefined} aiConsent={data.aiConsent} onAnswerAi={answerAi} offline={offline} savedAt={data.savedAt} now={now} reauth={data.reauth} signedOut={data.signedOut} signInAction={signInAction} />
 
       {pull > 0 && (
         <div className="pull" style={{ height: pull }} aria-hidden="true">
@@ -254,10 +287,10 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
       {/* #102: Minimal's top bar is full (its status text is in spaced capitals), but its section titles leave room
           for search; Glyph (no titles on a phone) and Grid (titles fill the row) keep it in the top bar */}
       {!wide && (look !== "minimal" ? (
-        <TopTabs tab={route.tab} unread={badge} dueCount={dueCount} />
+        <TopTabs mailbox={storageMailbox} tab={route.tab} unread={badge} dueCount={dueCount} />
       ) : (
         <div className="mastrow">
-          <TopTabs tab={route.tab} unread={badge} dueCount={dueCount} />
+          <TopTabs mailbox={storageMailbox} tab={route.tab} unread={badge} dueCount={dueCount} />
           {searchButton}
         </div>
       ))}
@@ -298,7 +331,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
       )}
       {route.tab === "deadlines" && !(mails === null && loadError) && <DeadlinesList key="deadlines" loaded={mails !== null} buckets={buckets} now={now} onOpen={(m) => openMail(m)} onPatch={(id, p) => patch(id, p)} />}
 
-      <TabBar tab={route.tab} unread={badge} dueCount={dueCount} />
+      <TabBar mailbox={storageMailbox} tab={route.tab} unread={badge} dueCount={dueCount} />
 
       {/* #68: on a wide screen the list keeps its column and the space beside it waits for a mail */}
       {wide && !route.mailId && (
@@ -311,7 +344,7 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
           onOpen={(m) => openMail(m)}
         />
       )}
-      {route.mailId && (
+      {route.mailId && !accessLost && (
         <MailView
           pane={wide}
           onStep={(dir) => {
@@ -327,18 +360,19 @@ export default function InboxApp({ email, name, signOutAction, signInAction }: P
           onClose={closeMail}
           onPatch={(p) => patch(route.mailId!, p)}
           onReauth={() => setReauth(true)}
+          onSessionLost={load}
           restoreFocus={() => (openedFrom.current ? document.querySelector<HTMLElement>(`[data-mail="${CSS.escape(openedFrom.current)}"] .row-main`) : null)}
         />
       )}
 
       <Welcome ready={mails !== null && mails.length > 0} />
-      <Settings open={settingsOpen} section={settingsSection} onClose={() => transition(() => setSettingsOpen(false))} onToast={(text) => setToast({ text })} />
+      <Settings key={accessLost ? "no-access" : "active"} email={email} linked={linked} open={settingsOpen} section={settingsSection} onClose={() => transition(() => setSettingsOpen(false))} onToast={(text) => setToast({ text })} />
       <CommandPalette
-        open={commandsOpen} onOpen={openCommands} onClose={() => setCommandsOpen(false)}
-        mails={all} current={open} unreadOnly={unreadOnly} go={goTab} search={searchFromCommands}
+        open={commandsOpen && !accessLost} onOpen={openCommands} onClose={() => setCommandsOpen(false)}
+        mails={all} current={open} unreadOnly={unreadOnly} go={(tab) => goTab(tab, storageMailbox)} search={searchFromCommands}
         move={(priority) => { if (open) patch(open.id, { priority }); }}
         settings={openSettings}
-        toggleUnread={() => { setFilters({ unreadOnly: !unreadOnly }); goTab("inbox"); }}
+        toggleUnread={() => { setFilters({ unreadOnly: !unreadOnly }); goTab("inbox", storageMailbox); }}
       />
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>

@@ -1,7 +1,7 @@
 // DELT service worker: phone notifications for urgent mail and close deadlines (#6),
 // and keeping the app itself on the phone so it opens without a connection (#14).
 // Mail data is never cached here: /api is always left to the network.
-const CACHE = "delt-app-v3"; // bump to drop old copies (v3: no signed-in pages cached in browser tabs, #80)
+const CACHE = "delt-app-v4"; // drop saved pages from before mailbox selection
 // #80: pages carry the student's name and email, so they are only kept for the installed app
 // (the page says so with a message); a plain browser tab may be a shared lab computer.
 const INSTALLED = "/__delt-installed";
@@ -33,6 +33,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  if (url.searchParams.has("mailbox")) return;
 
   // Pages: always try the network first; the last copy is only for when it fails.
   if (req.mode === "navigate") {

@@ -42,7 +42,7 @@ test("every signed-in API handler is rate limited (sync uses the database claim 
     const src = readFileSync(f, "utf8");
     for (const m of src.matchAll(/export async function (GET|POST|PATCH|DELETE)\b[\s\S]*?\n}/g)) {
       if (/CRON_SECRET/.test(m[0])) continue;
-      assert.ok(/limited\(email|claimSync\(email/.test(m[0]), `${f} ${m[1]} has no rate limit`);
+      assert.ok(/limited\((email|owner)|claimSync\(email/.test(m[0]), `${f} ${m[1]} has no rate limit`);
     }
   }
 });

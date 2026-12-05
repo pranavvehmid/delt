@@ -2,6 +2,7 @@
 
 One line each: what, and why. Newest first.
 
+- 2026-12-05 For #262, keep the VIT session as owner and choose the mailbox per tab. Check ownership for every scoped operation. Exclude pilot pages and inbox data from offline storage.
 - 2026-12-05 For #262, enforce rules-only personal sorting in the sync planner, operator re-sort and Gemini entry point. The operator needs saved campus consent to ask Gemini.
 - 2026-12-05 For #79, keep the Internal VIT OAuth project and use separate External testing and production projects. Base OAuth headroom on Google Auth Platform counts and keep personal mail rules-only pending an approved processing setup.
 - 2026-12-05 For #262, use the saved mailbox address to select a deterministic classification policy. Keep the existing VIT rules and use a precedence table for personal mail while the proposed pilot weights await evaluation.

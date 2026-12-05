@@ -1,6 +1,7 @@
 "use client";
 
 // The notices above the list: signed out, app update, the AI question, offline, and lost Gmail access.
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ago } from "@/lib/inbox";
 import { APK_URL, checkAppUpdate, openedAsTab, snoozeAppUpdate } from "@/lib/app-update";
@@ -13,10 +14,12 @@ type Props = {
   now: number;
   reauth: boolean;
   signedOut?: boolean;
+  mailboxUnavailable?: boolean;
+  reconnect?: string;
   signInAction?: () => Promise<void>;
 };
 
-export default function Banners({ aiConsent, onAnswerAi, offline, savedAt, now, reauth, signedOut = false, signInAction }: Props) {
+export default function Banners({ aiConsent, onAnswerAi, offline, savedAt, now, reauth, signedOut = false, signInAction, reconnect, mailboxUnavailable }: Props) {
   // Android app: a newer build is on GitHub (see lib/app-update.ts)
   const [appUpdate, setAppUpdate] = useState<{ installed: number; latest: number } | null>(null);
   useEffect(() => {
@@ -29,7 +32,7 @@ export default function Banners({ aiConsent, onAnswerAi, offline, savedAt, now, 
   }, []);
 
   // #235: one banner at a time, the most important first, so the list isn't pushed off the screen
-  const which = signedOut ? "signedOut" : reauth ? "reauth" : offline ? "offline" : appUpdate ? "update" : asTab ? "asTab" : aiConsent === null ? "ai" : null;
+  const which = mailboxUnavailable ? "mailboxUnavailable" : signedOut ? "signedOut" : reauth ? "reauth" : offline ? "offline" : appUpdate ? "update" : asTab ? "asTab" : aiConsent === null ? "ai" : null;
   return (
     <>
       {which === "asTab" && (
@@ -90,11 +93,18 @@ export default function Banners({ aiConsent, onAnswerAi, offline, savedAt, now, 
           </span>
         </div>
       )}
+      {which === "mailboxUnavailable" && (
+        <div className="banner" role="alert">
+          <b>This mailbox is unavailable.</b>
+          <Link className="pillbtn on" href="/">Open campus inbox</Link>
+        </div>
+      )}
       {which === "signedOut" && (
         <div className="banner" role="alert">
           <span>
             <b>You&apos;ve been signed out.</b> New mail and changes are paused until you sign in again.
           </span>
+          {!signInAction && <Link className="pillbtn on" href="/">Open campus inbox</Link>}
           {signInAction && (
             <form action={signInAction}>
               <button className="pillbtn on">Sign in again</button>
@@ -105,9 +115,11 @@ export default function Banners({ aiConsent, onAnswerAi, offline, savedAt, now, 
       {which === "reauth" && (
         <div className="banner" role="alert">
           <span>
-            <b>DELT can&apos;t reach your Gmail.</b> Its access was removed in your Google account, so new mail won&apos;t show up. Sign in again to fix it.
+            <b>DELT can&apos;t reach your Gmail.</b> {reconnect ? "Reconnect this mailbox to check for new mail." : "Its access was removed in your Google account. Sign in again to check for new mail."}
           </span>
-          {signInAction && (
+          {reconnect ? (
+            <form action={reconnect} method="post"><button className="pillbtn on">Reconnect Gmail</button></form>
+          ) : signInAction && (
             <form action={signInAction}>
               <button className="pillbtn on">Sign in again</button>
             </form>

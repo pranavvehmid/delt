@@ -1,21 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { db } from "@/lib/supabase";
 import { looksLikeGeminiKey, open, seal } from "@/lib/secret";
 import { SHARED_DAILY_PER_STUDENT, planAI } from "@/lib/ai-quota";
+import { mailboxPolicy } from "@/lib/mailbox-policy";
 import { limited } from "@/lib/rate-limit";
 
 // The student's AI sorting settings: use the shared free key, or add their own free Gemini key.
-async function currentUser() {
-  const session = await auth();
-  return session?.user?.email?.toLowerCase() ?? null;
-}
-
 // GET: how AI sorting works for this student right now.
-export async function GET() {
-  const email = await currentUser();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function GET(req: NextRequest) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
+  if (mailboxPolicy(email) === "personal") {
+    return NextResponse.json({ consent: false, ownKey: false, sharedAvailable: false, leftToday: 0, perDay: 0, status: "Rules only for personal mail" });
+  }
   const tooMany = limited(email, "settings");
   if (tooMany) return tooMany;
   const { data: user } = await db.from("users").select("gemini_key_enc, ai_day, ai_calls, ai_consent").eq("email", email).maybeSingle();
@@ -45,8 +45,12 @@ const Consent = z.object({ consent: z.boolean() });
 // POST { consent }: the student's answer to "Let AI check unclear mail?" (#31).
 // POST { key }: save the student's own key, after checking it works (adding one is a yes).
 export async function POST(req: NextRequest) {
-  const email = await currentUser();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
+  if (mailboxPolicy(email) === "personal") {
+    return NextResponse.json({ error: "Personal mail uses rules-only sorting" }, { status: 403 });
+  }
   const tooMany = limited(email, "ai");
   if (tooMany) return tooMany;
   const body = await req.json().catch(() => null);
@@ -70,9 +74,10 @@ export async function POST(req: NextRequest) {
 }
 
 // DELETE: go back to the shared key.
-export async function DELETE() {
-  const email = await currentUser();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function DELETE(req: NextRequest) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "ai");
   if (tooMany) return tooMany;
   await db.from("users").update({ gemini_key_enc: null }).eq("email", email);
