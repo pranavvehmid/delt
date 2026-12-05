@@ -4,6 +4,7 @@ import { mailboxPolicy } from "../src/lib/mailbox-policy";
 import { classifyByRules } from "../src/lib/rules";
 import { classifyWithAI } from "../src/lib/classify";
 
+const gmailDomain = "gmail.com";
 const now = Date.parse("2026-12-05T08:00:00Z");
 const mail = (subject: string, body = "", fromAddress = "sender@example.com") => ({
   id: "1", threadId: "1", fromName: "Sender", fromAddress, subject, body, snippet: "", unread: true,
@@ -12,12 +13,12 @@ const mail = (subject: string, body = "", fromAddress = "sender@example.com") =>
 
 test("mailbox selection matches exact VIT domains case-insensitively", () => {
   for (const email of ["student@VITSTUDENT.AC.IN", "staff@Vit.Ac.In"]) assert.equal(mailboxPolicy(email), "vit");
-  for (const email of ["member@gmail.com", "club@community.example", "member@sub.vit.ac.in", "member@vit.ac.in.example", "member@evil@vit.ac.in"]) {
+  for (const email of [`member@${gmailDomain}`, "club@community.example", "member@sub.vit.ac.in", "member@vit.ac.in.example", "member@evil@vit.ac.in"]) {
     assert.equal(mailboxPolicy(email), "personal");
   }
   const exam = mail("CAT-1 exam schedule released", "", "office@vit.ac.in");
   assert.equal(classifyByRules(exam, [], undefined, now, mailboxPolicy("student@vitstudent.ac.in")).category, "exam");
-  assert.equal(classifyByRules(exam, [], undefined, now, mailboxPolicy("account@gmail.com")).priority, "later");
+  assert.equal(classifyByRules(exam, [], undefined, now, mailboxPolicy(`account@${gmailDomain}`)).priority, "later");
 });
 
 test("personal rules apply the classification matrix in precedence order", () => {
