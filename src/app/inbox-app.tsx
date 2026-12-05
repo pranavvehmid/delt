@@ -344,7 +344,7 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
           onOpen={(m) => openMail(m)}
         />
       )}
-      {route.mailId && (
+      {route.mailId && !accessLost && (
         <MailView
           pane={wide}
           onStep={(dir) => {
@@ -360,14 +360,15 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
           onClose={closeMail}
           onPatch={(p) => patch(route.mailId!, p)}
           onReauth={() => setReauth(true)}
+          onSessionLost={load}
           restoreFocus={() => (openedFrom.current ? document.querySelector<HTMLElement>(`[data-mail="${CSS.escape(openedFrom.current)}"] .row-main`) : null)}
         />
       )}
 
       <Welcome ready={mails !== null && mails.length > 0} />
-      <Settings email={email} linked={linked} open={settingsOpen} section={settingsSection} onClose={() => transition(() => setSettingsOpen(false))} onToast={(text) => setToast({ text })} />
+      <Settings key={accessLost ? "no-access" : "active"} email={email} linked={linked} open={settingsOpen} section={settingsSection} onClose={() => transition(() => setSettingsOpen(false))} onToast={(text) => setToast({ text })} />
       <CommandPalette
-        open={commandsOpen} onOpen={openCommands} onClose={() => setCommandsOpen(false)}
+        open={commandsOpen && !accessLost} onOpen={openCommands} onClose={() => setCommandsOpen(false)}
         mails={all} current={open} unreadOnly={unreadOnly} go={(tab) => goTab(tab, storageMailbox)} search={searchFromCommands}
         move={(priority) => { if (open) patch(open.id, { priority }); }}
         settings={openSettings}

@@ -69,9 +69,12 @@ test("two tabs keep mail, search, attachments and pending changes in their own m
   expect(calls.filter((call) => call.method === "PATCH").map((call) => call.box)).toEqual(["test-campus"]);
   expect(calls.some((call) => call.box === "test-club" && call.route === "/api/emails")).toBe(true);
 
+  await page.getByRole("button", { name: /Club notice/ }).first().click();
+  await expect(page.getByRole("dialog", { name: "Club notice" })).toBeVisible();
   await page.route("**/api/**", (route) => route.fulfill({ status: 403, json: { error: "Mailbox unavailable" } }));
-  await page.locator("button.sync").filter({ visible: true }).first().click();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByRole("alert").filter({ hasText: "This mailbox is unavailable." })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Club notice" })).toHaveCount(0);
   await expect(page.getByText("Club notice")).toHaveCount(0);
   await expect(other.getByRole("button", { name: /Club notice/ }).first()).toBeVisible();
 });

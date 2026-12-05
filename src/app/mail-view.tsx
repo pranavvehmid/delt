@@ -19,7 +19,7 @@ import { useDialog } from "./use-dialog";
 const covered = () => !!document.querySelector('[aria-modal="true"]:not(.mailview)');
 
 export default function MailView({
-  id, row, now, gmailLink, onClose, onPatch, onReauth, restoreFocus, pane = false, onStep, position,
+  id, row, now, gmailLink, onClose, onPatch, onReauth, onSessionLost, restoreFocus, pane = false, onStep, position,
 }: {
   id: string;
   row: EmailRow | null;
@@ -28,6 +28,7 @@ export default function MailView({
   onClose: () => void;
   onPatch: (p: { read?: boolean; is_done?: boolean; priority?: Priority; deadline?: null }) => void;
   onReauth?: () => void;
+  onSessionLost?: () => Promise<boolean>;
   restoreFocus?: () => HTMLElement | null;
   /** #48: on wide screens the mail sits beside the list instead of covering it */
   pane?: boolean;
@@ -80,6 +81,7 @@ export default function MailView({
         if (!alive) return;
         if (r.ok) setMsg(d);
         else {
+          if (r.status === 401 || r.status === 403) void onSessionLost?.();
           if (d.reauth) onReauth?.();
           setError(r.status === 401 ? "You've been signed out. Reload and sign in again." : d.error ?? "Gmail didn't return this mail.");
         }
