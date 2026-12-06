@@ -2,6 +2,7 @@
 
 One line each: what, and why. Newest first.
 
+- 2026-12-06 For #242, a star saves one reference in the selected DELT mailbox. The three newest matching starred messages appear above Needs you in All. Starred shows every saved reference, newest received first, with the same pile, unread and text filters. Reading or marking a message done keeps its star. Removing a star puts the next eligible reference in its place. Gmail labels and sorter priorities keep their existing meaning.
 - 2026-12-05 For #262, keep the VIT session as owner and choose the mailbox per tab. Check ownership for every scoped operation. Exclude pilot pages and inbox data from offline storage.
 - 2026-12-05 For #262, enforce rules-only personal sorting in the sync planner, operator re-sort and Gemini entry point. The operator needs saved campus consent to ask Gemini.
 - 2026-12-05 For #79, keep the Internal VIT OAuth project and use separate External testing and production projects. Base OAuth headroom on Google Auth Platform counts and keep personal mail rules-only pending an approved processing setup.

@@ -18,6 +18,7 @@ export type FakeMail = {
   reason: string;
   user_corrected: boolean;
   is_done: boolean;
+  starred: boolean;
   gmail_labeled: boolean;
   sorted_by: "rules" | "ai";
   unread: boolean;
@@ -44,6 +45,7 @@ function mail(id: string, hoursAgo: number, p: Partial<FakeMail> = {}): FakeMail
     reason: "",
     user_corrected: false,
     is_done: false,
+    starred: false,
     gmail_labeled: true,
     sorted_by: "rules",
     unread: false,
@@ -173,12 +175,13 @@ export async function mockApi(page: Page, mails: FakeMail[], opts: { reauth?: bo
     }
 
     if (path === "/api/emails" && method === "PATCH") {
-      const p = req.postDataJSON() as { id: string; read?: boolean; is_done?: boolean; priority?: FakeMail["priority"]; teach?: boolean; deadline?: string | null };
+      const p = req.postDataJSON() as { id: string; read?: boolean; is_done?: boolean; starred?: boolean; priority?: FakeMail["priority"]; teach?: boolean; deadline?: string | null };
       api.patches.push(p);
       const m = api.mails.find((x) => x.id === p.id);
       if (m) {
         if (p.read !== undefined) m.unread = !p.read;
         if (p.is_done !== undefined) m.is_done = p.is_done;
+        if (p.starred !== undefined) m.starred = p.starred;
         if (p.priority) Object.assign(m, { priority: p.priority, user_corrected: p.teach !== false });
         if (p.deadline !== undefined) m.deadline = p.deadline;
       }
@@ -190,6 +193,7 @@ export async function mockApi(page: Page, mails: FakeMail[], opts: { reauth?: bo
       const q = url.searchParams;
       const limit = Number(q.get("limit")) || 200;
       let list = [...api.mails].sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+      if (q.get("focus") === "starred") return route.fulfill(json({ emails: list.filter((m) => m.starred) }));
       const before = q.get("before");
       if (before) list = list.filter((m) => Date.parse(m.received_at) <= Date.parse(before));
       if (q.get("due") === "1") list = list.filter((m) => m.deadline);

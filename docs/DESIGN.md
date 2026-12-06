@@ -95,7 +95,7 @@ and that every name here still exists).
 
 **App shell and pages**
 - `src/app/layout.tsx`: the HTML shell and the bundled fonts. `page.tsx`: sign-in or the app. `error.tsx` (#228), `not-found.tsx` (#229), `privacy/`, `e2e/` (fake-mail inbox for browser tests), `icons/`, `manifest.ts` (installable app).
-- `src/app/inbox-app.tsx`: the two-tab app. It wires together `use-mail.ts` (loading, paging, search, offline copy), `use-sync.ts` (checking Gmail), `use-mail-actions.ts` (changes with Undo), `use-screen.ts` (route, screen size, gestures), `use-look.ts` (which look is on, hover or touch), `use-dialog.ts` (focus and Esc for panels) and the components `inbox-list.tsx`, `deadlines-list.tsx`, `mail-row.tsx`, `list-states.tsx` (loading and empty states), `overview.tsx` (laptop pane with no mail open), `account-menu.tsx`, `banners.tsx`, `tabs.tsx`, `toast.tsx` (with `src/lib/toast-history.ts`, the Undo history, #212), `welcome.tsx` (first-run help).
+- `src/app/inbox-app.tsx`: the two-tab app. It wires together `use-mail.ts` (loading, paging, search, offline copy), `use-stars.ts` (starred references across inbox pages), `use-sync.ts` (checking Gmail), `use-mail-actions.ts` (changes with Undo), `use-screen.ts` (route, screen size, gestures), `use-look.ts` (which look is on, hover or touch), `use-dialog.ts` (focus and Esc for panels) and the components `inbox-list.tsx`, `deadlines-list.tsx`, `mail-row.tsx`, `list-states.tsx` (loading and empty states), `overview.tsx` (laptop pane with no mail open), `account-menu.tsx`, `banners.tsx`, `tabs.tsx`, `toast.tsx` (with `src/lib/toast-history.ts`, the Undo history, #212), `welcome.tsx` (first-run help).
 - `src/app/motion.ts`: screen changes animated with View Transitions.
 
 **Reading a mail**

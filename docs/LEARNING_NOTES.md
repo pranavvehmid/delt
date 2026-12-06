@@ -1,5 +1,10 @@
 # How it works
 
+## Why pins have a separate list (#242)
+
+A timetable from last semester might be hundreds of pages away. DELT asks the database for starred previews in the selected mailbox, using an index that contains only starred rows. It picks three for All and removes their IDs from the sections below. Scrolling still starts the next page at the oldest ordinary inbox row. The star button waits for the database to confirm its change. An older request for the star list is discarded when a save succeeds.
+
+
 Short notes on what runs under the hood. Newest first.
 
 ## Linked Gmail mailboxes (#262)

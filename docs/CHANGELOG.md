@@ -2,6 +2,9 @@
 
 Newest first. Commit SHAs in brackets.
 
+## 2026-12-06
+- Star or unstar an email from its row. Three references stay at the top of All, and Starred finds saved messages from older pages (#242).
+
 ## 2026-12-05
 - Added allowlisted Gmail linking and tab-specific mailbox switching for the disabled-by-default staging pilot (#262).
 - Kept personal and club Gmail sorting rules-only in normal sync and the operator re-sort (#262).

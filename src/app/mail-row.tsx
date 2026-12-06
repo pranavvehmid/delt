@@ -6,7 +6,7 @@ import type { EmailRow } from "@/lib/supabase";
 import { cleanSender, cleanSubject, dueLevel, dueLabel, mailAge, initials, pileLabel, sameRow, senderCode, shortTime, timeOfDay } from "@/lib/inbox";
 import type { Look } from "./use-look";
 
-export type RowActions = { open: (m: EmailRow) => void; read: (m: EmailRow) => void; done: (m: EmailRow) => void };
+export type RowActions = { open: (m: EmailRow) => void; read: (m: EmailRow) => void; done: (m: EmailRow) => void; star: (m: EmailRow) => Promise<void> | undefined };
 
 // memo: a row re-renders only when its own mail, position or settings change (#20), or when the
 // 30-second clock changes a time, deadline or gap it shows (#165, sameRow)
@@ -80,7 +80,7 @@ export const MailRow = memo(function MailRow({ m, now, pos = 0, on, current = fa
         </span>
       </div>
       )}
-      <div className="row-slide" style={{ transform: dx ? `translateX(${dx}px)` : undefined }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <div className="row-slide inbox-row-slide" style={{ transform: dx ? `translateX(${dx}px)` : undefined }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <button className="row-main" onClick={() => !moved.current && onOpen()} aria-current={current || undefined} aria-label={label} aria-describedby={m.summary || m.snippet ? `sum-${m.id}` : undefined}>
           {glyph && (
             <span className={`avatar p-${m.priority}`} aria-hidden="true">
@@ -105,7 +105,7 @@ export const MailRow = memo(function MailRow({ m, now, pos = 0, on, current = fa
               {!glyph && <span className="row-pile" aria-hidden="true">{pileLabel(m.priority)}</span>}
               {glyph && <span className="time">{timeOfDay(m.received_at)}</span>}
             </span>
-            <span className="subj ell">
+            <span className="subj ell" id={`subject-${m.id}`}>
               <Marked text={cleanSubject(m.subject)} query={query} />
             </span>
             <span className="sum ell" id={`sum-${m.id}`}>
@@ -140,6 +140,28 @@ export const MailRow = memo(function MailRow({ m, now, pos = 0, on, current = fa
           </button>
         </div>
         )}
+        <button
+          className="iconbtn row-star"
+          aria-label="Star email"
+          aria-describedby={`subject-${m.id}`}
+          aria-pressed={!!m.starred}
+          title={m.starred ? "Unstar email" : "Star email"}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={async (e) => {
+            const button = e.currentTarget;
+            const list = button.closest("main");
+            await on.star(m);
+            // Moving between sections remounts the row. Keep keyboard focus in the list.
+            requestAnimationFrame(() => {
+              if (!list?.isConnected || button.isConnected || document.activeElement !== document.body) return;
+              const target = list.querySelector<HTMLButtonElement>(`[data-mail="${CSS.escape(m.id)}"] .row-star`)
+                ?? list.querySelector<HTMLButtonElement>(".starred-filter");
+              target?.focus({ preventScroll: true });
+            });
+          }}
+        >
+          {m.starred ? "★" : "☆"}
+        </button>
         {glyph && m.unread && <i className="unread-dot" aria-hidden="true" />}
       </div>
     </li>
