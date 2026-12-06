@@ -1,6 +1,7 @@
 "use client";
 
 // Settings → AI sorting (#3, #31): off until the student agrees; the shared free key or their own.
+import { useMailboxFetch } from "./mailbox-selection";
 import { useCallback, useEffect, useState } from "react";
 
 type AiInfo = {
@@ -17,20 +18,21 @@ export default function AiSetting({
 }: {
   onToast: (t: string) => void;
 }) {
+  const mailboxFetch = useMailboxFetch();
   const [ai, setAi] = useState<AiInfo | null>(null);
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const loadAi = useCallback(async () => {
-    const r = await fetch("/api/settings/ai");
+    const r = await mailboxFetch("/api/settings/ai");
     if (r.ok) setAi(await r.json());
-  }, []);
+  }, [mailboxFetch]);
   useEffect(() => {
     loadAi();
   }, [loadAi]);
 
   async function saveKey() {
     setSaving(true);
-    const r = await fetch("/api/settings/ai", {
+    const r = await mailboxFetch("/api/settings/ai", {
       method: "POST",
       body: JSON.stringify({ key }),
     });
@@ -43,7 +45,7 @@ export default function AiSetting({
   }
   async function setConsent(consent: boolean) {
     setAi((a) => (a ? { ...a, consent } : a));
-    const r = await fetch("/api/settings/ai", {
+    const r = await mailboxFetch("/api/settings/ai", {
       method: "POST",
       body: JSON.stringify({ consent }),
     });
@@ -53,7 +55,7 @@ export default function AiSetting({
     loadAi();
   }
   async function removeKey() {
-    await fetch("/api/settings/ai", { method: "DELETE" });
+    await mailboxFetch("/api/settings/ai", { method: "DELETE" });
     onToast("Back to the shared AI");
     loadAi();
   }

@@ -36,7 +36,7 @@ export async function sendToStudent(email: string, payload: object): Promise<num
 }
 
 /** Urgent mail and close deadlines for one student; marks what was sent so it's sent once. */
-export async function notifyStudent(email: string, now = Date.now()): Promise<number> {
+export async function notifyStudent(email: string, now = Date.now(), linkedId?: string): Promise<number> {
   if (!pushEnabled()) return 0;
   const { count } = await db.from("push_subscriptions").select("endpoint", { count: "exact", head: true }).eq("user_email", email);
   if (!count) return 0;
@@ -60,7 +60,11 @@ export async function notifyStudent(email: string, now = Date.now()): Promise<nu
       .eq(flag, false)
       .select("id");
     if (!claimed?.length) continue;
-    sent += await sendToStudent(email, p);
+    const payload = linkedId ? {
+      ...p, title: "DELT", body: "New activity in a linked mailbox.",
+      url: p.url.replace(/^\//, `/?mailbox=${linkedId}`), tag: `${linkedId}-${p.tag}`,
+    } : p;
+    sent += await sendToStudent(email, payload);
   }
   return sent;
 }

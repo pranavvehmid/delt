@@ -6,11 +6,19 @@ import InboxApp from "../inbox-app";
 // Returns 404 unless the server was started with DELT_E2E=1, which production never sets.
 export const dynamic = "force-dynamic";
 
-export default function E2E() {
+export default async function E2E({ searchParams }: { searchParams: Promise<{ pilot?: string; mailbox?: string }> }) {
   if (process.env.DELT_E2E !== "1" || process.env.VERCEL) notFound();
+  const { pilot, mailbox } = await searchParams;
+  const campus = { id: "test-campus", email: "test.student2026@vitstudent.ac.in", linked: false };
+  const club = { id: "test-club", email: "club@community.example", linked: true };
+  const selected = mailbox === club.id ? club : campus;
   return (
     <InboxApp
-      email="test.student2026@vitstudent.ac.in"
+      email={selected.email}
+      mailboxId={pilot ? selected.id : undefined}
+      mailboxes={pilot ? [campus, club] : undefined}
+      mailboxPath="/e2e?pilot=1"
+      linked={pilot === "1" && selected.linked}
       name="Test"
       signOutAction={async () => {
         "use server";

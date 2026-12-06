@@ -87,6 +87,9 @@ Deadlines ─ from mail only: Overdue · Today · Tomorrow · This week · Later
 
 ## 6. Code map
 
+- `src/app/mailbox-selection.ts` carries the tab's selection to requests. `src/lib/mailboxes.ts` checks ownership before routes use the selected mailbox.
+- The connect and callback mailbox routes link approved Gmail accounts through `src/lib/pilot-oauth.ts`. `src/lib/google-config.ts` gates admissions, and `src/lib/google-grant.ts` encrypts external grants with their issuing Google client.
+
 Every file in `src/app/` and `src/lib/` (`tests/design-code-map.test.ts` checks the list is complete
 and that every name here still exists).
 
@@ -115,6 +118,7 @@ and that every name here still exists).
 - `src/lib/notify-plan.ts` + `src/lib/notify.ts` + `public/sw.js`: phone notifications for urgent mail and deadlines due within a day.
 - Data: `supabase.ts` (server-only client), `types.ts`, `all-rows.ts` (paging past 1,000 rows), `retention.ts` (old previews purged), `account.ts` (Delete my data).
 - API helpers: `rate-limit.ts`, `api-error.ts` (no raw errors to the browser).
+- Mailbox policy: `mailbox-policy.ts` selects VIT or personal rules by the saved Google mailbox address.
 - Other helpers: `inbox.ts` (filter, group by day, deadline buckets, relative time), `insights.ts` (duplicates and other pure helpers), `campus-venues.ts` (recognized Vellore locations and map links), `offline.ts` (the last inbox on this device), `logo.ts` (the wordmark as shapes, for icons).
 - `src/app/api/`: the routes (`emails`, `sync`, `rules`, `push`, `settings`, `account`, `health`, `app-version`, `auth`).
 

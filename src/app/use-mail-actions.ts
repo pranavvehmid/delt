@@ -1,6 +1,7 @@
 "use client";
 
 // Changes to mail: shown on screen at once, then saved and mirrored to Gmail, with Undo.
+import { useMailboxFetch } from "./mailbox-selection";
 import type { Dispatch, SetStateAction } from "react";
 import type { EmailRow, Priority } from "@/lib/supabase";
 import { cleanSender, pileLabel } from "@/lib/inbox";
@@ -31,6 +32,7 @@ export function apply(m: EmailRow, p: Patch): EmailRow {
 }
 
 export function useMailActions({ mails, hits, due, setMails, setHits, setDue, offline, setAiConsent, say }: Lists) {
+  const mailboxFetch = useMailboxFetch();
   const findMail = (id: string) => mails?.find((m) => m.id === id) ?? hits?.find((m) => m.id === id) ?? due.find((m) => m.id === id) ?? null;
   const updateAll = (fn: (m: EmailRow) => EmailRow) => {
     setMails((l) => l?.map(fn) ?? null);
@@ -52,7 +54,7 @@ export function useMailActions({ mails, hits, due, setMails, setHits, setDue, of
       if (before) updateAll((m) => (m.id === id ? { ...m, unread: before.unread, is_done: before.is_done, priority: before.priority, user_corrected: before.user_corrected, deadline: before.deadline } : m));
       say({ text: "Couldn't save that change. It's back as it was." });
     };
-    fetch("/api/emails", { method: "PATCH", body: JSON.stringify({ id, ...p }) })
+    mailboxFetch("/api/emails", { method: "PATCH", body: JSON.stringify({ id, ...p }) })
       .then(async (r) => {
         if (!r.ok) return failed();
         // #111: saved in DELT but not in Gmail. Piles are retried by sync; a read change would be
@@ -65,7 +67,7 @@ export function useMailActions({ mails, hits, due, setMails, setHits, setDue, of
       if (p.deadline === null) {
         // put the removed deadline back
         updateAll((m) => (m.id === id ? { ...m, deadline: before.deadline } : m));
-        void fetch("/api/emails", { method: "PATCH", body: JSON.stringify({ id, deadline: before.deadline }) });
+        void mailboxFetch("/api/emails", { method: "PATCH", body: JSON.stringify({ id, deadline: before.deadline }) });
         return;
       }
       patch(id, { read: p.read !== undefined ? !before.unread : undefined, is_done: p.is_done !== undefined ? before.is_done : undefined, priority: p.priority ? before.priority : undefined }, true);
@@ -95,10 +97,10 @@ export function useMailActions({ mails, hits, due, setMails, setHits, setDue, of
     // Undo puts back exactly these, in DELT and in Gmail (#47)
     const undo = () => {
       updateAll((m) => (set.has(m.id) ? { ...m, unread: true } : m));
-      fetch("/api/emails/bulk", { method: "POST", body: JSON.stringify({ ids, read: false }) }).then((r) => !r.ok && say({ text: "Couldn't update Gmail" }));
+      mailboxFetch("/api/emails/bulk", { method: "POST", body: JSON.stringify({ ids, read: false }) }).then((r) => !r.ok && say({ text: "Couldn't update Gmail" }));
     };
     say({ text: `${ids.length} marked read`, undo });
-    const r = await fetch("/api/emails/bulk", { method: "POST", body: JSON.stringify({ ids, read: true }) }).catch(() => null);
+    const r = await mailboxFetch("/api/emails/bulk", { method: "POST", body: JSON.stringify({ ids, read: true }) }).catch(() => null);
     if (!r?.ok) {
       // #231: nothing was saved: show them unread again
       updateAll((m) => (set.has(m.id) ? { ...m, unread: true } : m));
@@ -109,7 +111,7 @@ export function useMailActions({ mails, hits, due, setMails, setHits, setDue, of
   async function answerAi(consent: boolean) {
     setAiConsent(consent);
     say({ text: consent ? "AI sorting on. Change it in Settings." : "Rules only. Change it in Settings." });
-    const r = await fetch("/api/settings/ai", { method: "POST", body: JSON.stringify({ consent }) });
+    const r = await mailboxFetch("/api/settings/ai", { method: "POST", body: JSON.stringify({ consent }) });
     if (!r.ok) setAiConsent(null);
   }
 

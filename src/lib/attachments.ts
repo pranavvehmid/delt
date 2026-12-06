@@ -12,11 +12,12 @@ export const isPdf = (a: Pick<Attachment, "type">) => a.type === "application/pd
 /** Vercel answers at most 4.5 MB; bigger files open in Gmail instead. */
 export const MAX_ATTACHMENT = 4_400_000;
 
-export const attachmentUrl = (mailId: string, a: Pick<Attachment, "part">) => `/api/emails/${encodeURIComponent(mailId)}/attachments/${a.part}`;
+export const attachmentUrl = (mailId: string, a: Pick<Attachment, "part">, mailbox?: string) =>
+  `/api/emails/${encodeURIComponent(mailId)}/attachments/${a.part}${mailbox ? "?mailbox=" + encodeURIComponent(mailbox) : ""}`;
 
 /** Point the mail's inline pictures (<img src="cid:...">) at DELT's attachment route. */
-export function inlineCids(html: string, mailId: string, files: Attachment[]) {
-  const byCid = new Map(files.filter((f) => f.cid && f.size <= MAX_ATTACHMENT).map((f) => [f.cid!.toLowerCase(), attachmentUrl(mailId, f)]));
+export function inlineCids(html: string, mailId: string, files: Attachment[], mailbox?: string) {
+  const byCid = new Map(files.filter((f) => f.cid && f.size <= MAX_ATTACHMENT).map((f) => [f.cid!.toLowerCase(), attachmentUrl(mailId, f, mailbox)]));
   if (!byCid.size) return html;
   return html.replace(/(["'(=]\s*)cid:([^"')\s>]+)/gi, (m, pre, cid) => {
     const url = byCid.get(decodeURIComponent(cid).toLowerCase());

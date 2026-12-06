@@ -2,31 +2,35 @@
 // Run after changing the sorting rules:
 //   npx tsx --conditions=react-server --env-file=.env.local scripts/resort.ts [email] [--apply] [--ai=40] [--rules-only]
 // Without --apply it only prints what would change. Mails you moved by hand are never touched.
+import { pathToFileURL } from "node:url";
 import { db } from "../src/lib/supabase";
 import { getAccessToken, getMessage, type ParsedMessage } from "../src/lib/gmail";
 import { classifyByRules } from "../src/lib/rules";
-import { aiEnabled, classifyWithAI, QuotaExhausted } from "../src/lib/classify";
+import { classifyWithAI, QuotaExhausted } from "../src/lib/classify";
 import { profileFromName } from "../src/lib/profile";
+import { mailboxPolicy } from "../src/lib/mailbox-policy";
+import { open } from "../src/lib/secret";
 import type { Classification } from "../src/lib/types";
 
-const args = process.argv.slice(2);
-const apply = args.includes("--apply");
-const aiMax = Number(args.find((a) => a.startsWith("--ai="))?.split("=")[1] ?? 0);
-const only = args.find((a) => a.includes("@"));
-// --rules-only: leave mail the AI already sorted alone (it is usually better on unclear mail).
-const rulesOnly = args.includes("--rules-only");
 const RANK = { very_important: 0, priority: 1, later: 2, noise: 3 } as const;
 const short = { very_important: "VERY", priority: "prio", later: "late", noise: "nois" } as const;
 
-async function main() {
-  let q = db.from("users").select("*");
+const resortDeps = { db, getAccessToken, getMessage, classifyWithAI };
+
+export async function resort(args: string[], deps = resortDeps) {
+  const apply = args.includes("--apply");
+  const aiMax = Number(args.find((a) => a.startsWith("--ai="))?.split("=")[1] ?? 0);
+  const only = args.find((a) => a.includes("@"));
+  const rulesOnly = args.includes("--rules-only");
+  let q = deps.db.from("users").select("*");
   if (only) q = q.eq("email", only);
   const { data: users } = await q;
   for (const user of users ?? []) {
-    const profile = profileFromName(user.name);
-    console.log(`\n== ${user.email} (${profile.regNo ?? "no reg no"}, year ${profile.year ?? "?"})`);
-    const token = await getAccessToken(user.refresh_token);
-    let rq = db
+    const policy = mailboxPolicy(user.email);
+    const profile = policy === "vit" ? profileFromName(user.name) : undefined;
+    console.log(`\n== ${user.email} (${profile?.regNo ?? "no reg no"}, year ${profile?.year ?? "?"})`);
+    const token = await deps.getAccessToken(user.refresh_token);
+    let rq = deps.db
       .from("emails")
       .select("id, priority, subject")
       .eq("user_email", user.email)
@@ -40,8 +44,8 @@ async function main() {
       await Promise.all(
         rows!.slice(i, i + 3).map(async (r) => {
           try {
-            const msg = await getMessage(token, r.id);
-            const { confidence, ...c } = classifyByRules(msg, [], profile);
+            const msg = await deps.getMessage(token, r.id);
+            const { confidence, ...c } = classifyByRules(msg, [], profile, Date.now(), policy);
             items.push({ id: r.id, old: r.priority, msg, c, conf: confidence, ai: false });
           } catch (e) {
             console.log("skip", r.id, (e as Error).message.slice(0, 80));
@@ -50,7 +54,10 @@ async function main() {
       );
     }
 
-    if (aiMax > 0 && aiEnabled()) {
+    const key = policy === "vit" && user.ai_consent === true && !rulesOnly && aiMax > 0
+      ? open(user.gemini_key_enc) || process.env.GEMINI_API_KEY
+      : undefined;
+    if (key) {
       const todo = items
         .filter((x) => x.conf < 0.95 && (x.conf < 0.6 || RANK[x.c.priority] <= 1))
         .sort((a, b) => RANK[a.c.priority] - RANK[b.c.priority] || b.msg.receivedAt.getTime() - a.msg.receivedAt.getTime())
@@ -58,7 +65,7 @@ async function main() {
       console.log(`Asking free AI about ${todo.length} mails (about ${Math.round(todo.length * 4.5)}s)…`);
       for (const x of todo) {
         try {
-          x.c = await classifyWithAI(x.msg, [], profile);
+          x.c = await deps.classifyWithAI(x.msg, [], profile, key, policy);
           x.ai = true;
         } catch (e) {
           if (e instanceof QuotaExhausted) {
@@ -83,7 +90,7 @@ async function main() {
 
     if (apply) {
       for (const x of items) {
-        await db
+        await deps.db
           .from("emails")
           .update({
             ...x.c,
@@ -91,11 +98,15 @@ async function main() {
             ...(x.old !== x.c.priority ? { gmail_labeled: false } : {}),
           })
           .eq("id", x.id)
-          .eq("user_email", user.email);
+          .eq("user_email", user.email)
+          .eq("user_corrected", false)
+          .neq("sorted_by", "manual");
       }
       console.log(`Saved ${items.length} mails.`);
     }
   }
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void resort(process.argv.slice(2));
+}

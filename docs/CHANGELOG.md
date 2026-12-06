@@ -2,6 +2,12 @@
 
 Newest first. Commit SHAs in brackets.
 
+## 2026-12-05
+- Added allowlisted Gmail linking and tab-specific mailbox switching for the disabled-by-default staging pilot (#262).
+- Kept personal and club Gmail sorting rules-only in normal sync and the operator re-sort (#262).
+- Documented personal Gmail OAuth setup, quota measurements and public verification gates (#79).
+- Added mailbox-specific rules and AI prompts as groundwork for personal and club Gmail (#262).
+
 ## 2026-11-19
 - Grid pairs wide display type with a handwritten overview title accent and keeps the
   navigation within a 320px viewport. Grid and Minimal use written priority labels (#100).

@@ -67,9 +67,9 @@ function loadReadingFont() {
 
 // #32: by default nothing is fetched from the sender's servers (no tracking pixels, no IP or
 // read-time leak). "Load images" allows images only, never scripts or connections.
-function frameDoc(m: FullMessage, id: string, darkBg: string | null, remote: boolean, large: boolean, font: string) {
+function frameDoc(m: FullMessage, id: string, darkBg: string | null, remote: boolean, large: boolean, font: string, mailbox?: string) {
   const body = m.html
-    ? inlineCids(cleanMailHtml(m.html), id, m.attachments)
+    ? inlineCids(cleanMailHtml(m.html), id, m.attachments, mailbox)
     : `<pre>${linkify(esc(m.text ?? "(This mail has no readable text.)"))}</pre>`;
   // #72: pictures inside the mail come from DELT itself (Gmail, via the attachment route), so they always load
   const self = typeof location === "undefined" ? "" : ` ${location.origin}`;
@@ -89,7 +89,7 @@ ${font ? `@font-face{font-family:DELTReading;src:url("${font}") format("woff2");
 }
 
 /** One mail's content. Give it a `key` per mail so "Load images" resets for the next one. */
-export default function MailFrame({ id, msg }: { id: string; msg: FullMessage }) {
+export default function MailFrame({ id, msg, mailbox }: { id: string; msg: FullMessage; mailbox?: string }) {
   const [height, setHeight] = useState(96);
   const frame = useRef<HTMLIFrameElement>(null);
   const styled = useRef<Document | null>(null);
@@ -224,7 +224,7 @@ export default function MailFrame({ id, msg }: { id: string; msg: FullMessage })
         // same-origin only so the height can be measured; no allow-scripts, so nothing in the mail can run
         sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
-        srcDoc={frameDoc(msg, id, dimMail ? bg : null, remote, reading.large, embeddedFont)}
+        srcDoc={frameDoc(msg, id, dimMail ? bg : null, remote, reading.large, embeddedFont, mailbox)}
         onLoad={fit}
         style={{ height }}
       />

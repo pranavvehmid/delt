@@ -56,7 +56,7 @@ Label `audit-2026-11-07`. Severity: 1 critical, 28 major, 79 minor.
 
 | # | Sev | Area | Title |
 |---|---|---|---|
-| #79 | critical | security, infra | Gmail's restricted scope needs Google verification; unverified apps stop at 100 users |
+| #79 | critical | security, infra | [OAuth scope review and quota runbook](GMAIL_OAUTH.md) complete. External pilot confirmation and public verification remain open. |
 | #80 | major | privacy, bug | The service worker caches the signed-in inbox page in any browser, including shared computers |
 | #81 | major | privacy, sorting | AI requests send other mails' senders and subjects, which the privacy text doesn't say |
 | #82 | major | bug, infra | Background sync loads every user in one query, and Supabase returns at most 1,000 rows |
@@ -245,7 +245,7 @@ Label `audit-2026-11-07`. Severity: 1 critical, 28 major, 79 minor.
 - #259 Translate a mail
 - #260 Ask your inbox a question
 - #261 One place for every attachment
-- #262 Use more than one account
+- #262 Use more than one account. The personal sorting policy is implemented and tested in isolation. External OAuth, account linking and switching remain open.
 - #263 Open DELT to other colleges
 - #264 Tell DELT your interests to tune sorting
 - #265 Spot reschedules and cancellations
@@ -321,3 +321,7 @@ Each closed on GitHub with its commit and test.
 - #231 Failed actions look like they worked
 - #234 Choosing an accent colour changes the colour of urgency
 - #235 Banners stack above the list
+
+- #262 — Verified personal and club rules-only sorting in sync and the operator re-sort. The regression uses matching message IDs in two mailboxes and covers saved AI consent and keys. Linking and live pilot checks remain open.
+
+- #262 — Added pilot mailbox checks for the verified Google identity, per-route ownership, concurrent tabs, offline previews, same-ID attachments, and selected-grant removal. The pilot still needs an authorized External project and a live two-mailbox smoke.

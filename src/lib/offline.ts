@@ -42,6 +42,10 @@ export const isInstalledApp = () => {
   }
 };
 
+export function clearMailboxOffline(email: string) {
+  try { localStorage.removeItem(cacheKey(email)); } catch {}
+}
+
 /** Removes every saved inbox and the cached app pages from this device. */
 export async function clearOffline() {
   try {

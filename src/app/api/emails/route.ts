@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { serverError } from "@/lib/api-error";
 import { db, type Priority } from "@/lib/supabase";
 import { CATEGORIES } from "@/lib/types";
@@ -12,11 +12,6 @@ import { seenIsStale } from "@/lib/schedule";
 // user_email stays: the database tests use it to prove no student ever gets another's mail
 const LIST_COLUMNS = "id, user_email, thread_id, from_name, from_address, subject, snippet, received_at, priority, summary, deadline, reason, user_corrected, is_done, unread";
 
-async function currentUser() {
-  const session = await auth();
-  return session?.user?.email?.toLowerCase() ?? null;
-}
-
 // GET /api/emails                       newest mail, one page
 //     ?before=<received_at>             the next older page (scrolling down)
 //     ?q=<words>                        search all stored mail, not just what's loaded
@@ -24,8 +19,9 @@ async function currentUser() {
 //     ?priority=…&days=…&limit=…        optional narrowing
 // Answers { emails, more, reauth }. `more` = there is an older page.
 export async function GET(req: NextRequest) {
-  const email = await currentUser();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "emails");
   if (tooMany) return tooMany;
 
@@ -62,10 +58,10 @@ export async function GET(req: NextRequest) {
     if (!userError && !u) return NextResponse.json({ error: "Signed out", gone: true }, { status: 401 });
     if (userError || seenIsStale(u?.last_seen_at, Date.now())) await db.from("users").update({ last_seen_at: new Date().toISOString() }).eq("email", email);
     reauth = !!u?.access_revoked; // issue #10
-    aiConsent = u ? (u.ai_consent ?? null) : undefined; // #31: null = not asked yet
+    aiConsent = scope.mailbox.linked ? false : u ? (u.ai_consent ?? null) : undefined; // #31: null = not asked yet
     syncProblem = u?.last_sync_error ?? null; // #40
   }
-  return NextResponse.json({ emails: (data ?? []).slice(0, limit), more, reauth, aiConsent, syncProblem });
+  return NextResponse.json({ emails: (data ?? []).slice(0, limit), more, reauth, aiConsent, syncProblem }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 const Patch = z.object({
@@ -89,8 +85,9 @@ const Patch = z.object({
 // PATCH: move a mail or recategorise it (teaches the sorter), mark it done,
 // read or unread (mirrored in Gmail).
 export async function PATCH(req: NextRequest) {
-  const email = await currentUser();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "patch");
   if (tooMany) return tooMany;
 

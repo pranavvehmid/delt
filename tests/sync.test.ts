@@ -3,6 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { syncDeps, syncUser } from "../src/lib/sync";
 import type { ParsedMessage } from "../src/lib/gmail";
+import { seal } from "../src/lib/secret";
 import { FakeDb } from "./fake-db";
 
 const ME = "a.student@vitstudent.ac.in";
@@ -202,4 +203,42 @@ test("#118: on a database without a newer column, the sync time is still saved",
   await syncUser(ME, "quick");
   assert.ok(user().last_synced_at, "saved by the one-column fallback write");
   assert.deepEqual(writes.at(-2), ["last_synced_at"]);
+});
+
+test("quick, later and full sync use saved mailbox policy, consent and corrections", async () => {
+  const personal = "club@community.example";
+  db.rows("users").push({ email: personal, refresh_token: "1//club", name: "Same display name 26BCE0001", ai_consent: null });
+  const personalRows = () => db.rows("emails").filter((r) => r.user_email === personal);
+  db.rows("emails").push({
+    id: "correction", user_email: ME, from_address: "sales@example.com", subject: "Flash sale",
+    priority: "priority", user_corrected: true, gmail_labeled: true, received_at: new Date().toISOString(),
+  });
+  inbox = [
+    msg(1, { subject: "CAT-1 exam schedule released" }),
+    msg(2, { fromAddress: "sales@example.com", subject: "Flash sale" }),
+  ];
+  await syncUser(ME, "quick");
+  await syncUser(personal, "quick");
+  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
+  assert.equal(mine().find((row) => row.id === "m2")?.priority, "priority");
+  assert.equal(personalRows().find((row) => row.id === "m1")?.priority, "later");
+  assert.equal(personalRows().find((row) => row.id === "m2")?.priority, "noise");
+  await syncUser(personal, "later");
+  assert.equal(aiCalls, 0);
+
+  const club = db.rows("users").find((row) => row.email === personal)!;
+  club.ai_consent = true;
+  const later = await syncUser(personal, "later");
+  assert.equal(later.rechecked, 0);
+  assert.equal(aiCalls, 0);
+
+  club.gemini_key_enc = seal("personal-key");
+  inbox.push(msg(3, { subject: "Checking availability" }));
+  const full = await syncUser(personal, "full");
+  assert.equal(full.sortedByAI, 0);
+  assert.equal(full.rechecked, 0);
+  assert.equal(aiCalls, 0);
+  assert.equal(personalRows().length, 3);
+  assert.ok(personalRows().every((row) => row.sorted_by === "rules"));
+  assert.equal(mine().find((row) => row.id === "m1")?.category, "exam");
 });

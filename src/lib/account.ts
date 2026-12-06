@@ -29,13 +29,10 @@ export type DeleteReport = { labelsRemoved: number; googleRevoked: boolean; tabl
 // A table that was never created (an older database) has nothing to delete.
 const missingTable = (msg: string) => /does not exist|could not find the table|schema cache/i.test(msg);
 
-export async function deleteStudentData(email: string, db: AccountDb, google: AccountGoogle, opts: { removeLabels: boolean }): Promise<DeleteReport> {
+export async function removeGoogleAccess(refresh: string | undefined, google: AccountGoogle, removeLabels: boolean): Promise<DeleteReport> {
   const report: DeleteReport = { labelsRemoved: 0, googleRevoked: false, tables: [], notes: [] };
-  const { data } = await db.from("users").select("refresh_token").eq("email", email).maybeSingle();
-  const refresh = (data as { refresh_token?: string } | null)?.refresh_token;
-
   if (refresh) {
-    if (opts.removeLabels) {
+    if (removeLabels) {
       try {
         report.labelsRemoved = await google.removeLabels(await google.accessToken(refresh));
       } catch (e) {
@@ -48,6 +45,14 @@ export async function deleteStudentData(email: string, db: AccountDb, google: Ac
       report.notes.push("Couldn't reach Google to cancel access. Remove DELT at myaccount.google.com/permissions.");
     }
   }
+
+  return report;
+}
+
+export async function deleteStudentData(email: string, db: AccountDb, google: AccountGoogle, opts: { removeLabels: boolean }): Promise<DeleteReport> {
+  const { data } = await db.from("users").select("refresh_token").eq("email", email).maybeSingle();
+  const refresh = (data as { refresh_token?: string } | null)?.refresh_token;
+  const report = await removeGoogleAccess(refresh, google, opts.removeLabels);
 
   for (const [table, col] of STUDENT_TABLES) {
     const { error } = await db.from(table).delete().eq(col, email);

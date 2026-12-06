@@ -4,6 +4,8 @@
 // - A student who adds their own free key isn't limited by either.
 // Pure decisions live here (tested); sync.ts does the reads and writes.
 
+import type { MailboxPolicy } from "./mailbox-policy";
+
 export const SHARED_DAILY_PER_STUDENT = 25;
 export const COOLDOWN_MS = 15 * 60_000;
 
@@ -18,6 +20,7 @@ export type AiPlan = { key: string | null; own: boolean; allowance: number; why:
  */
 export function planAI(opts: {
   /** The student's answer to "Let AI check unclear mail?" (#31). Only true allows AI. */
+  policy?: MailboxPolicy;
   consent?: boolean | null;
   ownKey: string | null;
   sharedKey: string | undefined;
@@ -27,6 +30,7 @@ export function planAI(opts: {
   now: number;
 }): AiPlan {
   const { consent, ownKey, sharedKey, sharedCooldownUntil, usedDay, usedToday, now } = opts;
+  if (opts.policy === "personal") return { key: null, own: false, allowance: 0, why: "rules only for personal mail" };
   if (consent !== true) return { key: null, own: false, allowance: 0, why: consent === false ? "rules only, by your choice" : "waiting for your OK" };
   if (ownKey) return { key: ownKey, own: true, allowance: Infinity, why: "own key" };
   if (!sharedKey) return { key: null, own: false, allowance: 0, why: "no AI key set up" };

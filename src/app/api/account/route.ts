@@ -1,17 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth, signOut } from "@/auth";
+import { signOut } from "@/auth";
+import { requestMailbox } from "@/lib/mailboxes";
 import { serverError } from "@/lib/api-error";
 import { db } from "@/lib/supabase";
-import { deleteStudentData, type AccountDb } from "@/lib/account";
+import { deleteStudentData, removeGoogleAccess, STUDENT_TABLES, type AccountDb } from "@/lib/account";
 import { getAccessToken, removeDeltLabels, revokeGoogleToken } from "@/lib/gmail";
 import { limited } from "@/lib/rate-limit";
 import { allRows } from "@/lib/all-rows";
 import { RULES_MAX, senderRules } from "@/lib/inbox";
 
-export async function GET() {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+export async function GET(req: NextRequest) {
+  const scope = await requestMailbox(req);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "accountExport");
   if (tooMany) return tooMany;
 
@@ -68,20 +69,44 @@ export async function GET() {
 // "Delete my data" (issue #9): the signed-in student's rows go from every table, DELT's Google
 // access is revoked, and (if asked) the DELT labels are removed from their Gmail.
 export async function DELETE(req: NextRequest) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
-  if (!email) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const scope = await requestMailbox(req, true);
+  if (scope.error) return scope.error;
+  const { email } = scope.mailbox;
   const tooMany = limited(email, "account");
   if (tooMany) return tooMany;
 
   const body = await req.json().catch(() => ({}));
+  const removeLabels = body?.removeLabels === true;
+  const google = { accessToken: getAccessToken, removeLabels: removeDeltLabels, revoke: revokeGoogleToken };
+  const { linked, id } = scope.mailbox;
   try {
-    const report = await deleteStudentData(email, db as unknown as AccountDb, {
-      accessToken: getAccessToken,
-      removeLabels: removeDeltLabels,
-      revoke: revokeGoogleToken,
-    }, { removeLabels: body?.removeLabels === true });
-    await signOut({ redirect: false });
+    const claim = await db.rpc("begin_mailbox_removal", { p_owner: scope.owner, p_email: email, p_mailbox: linked ? id : null });
+    // Campus accounts continue to work against a database that predates the optional pilot migration.
+    if (claim.error && (linked || claim.error.code !== "PGRST202")) return serverError("begin mailbox removal", claim.error);
+    if (!claim.error && !claim.data) {
+      return NextResponse.json({ error: "Remove linked mailboxes before deleting your campus account." }, { status: 409 });
+    }
+    if (claim.error) {
+      const report = await deleteStudentData(email, db as unknown as AccountDb, google, { removeLabels });
+      await signOut({ redirect: false });
+      return NextResponse.json({ ok: true, ...report });
+    }
+
+    let selected = db.from("users").select("refresh_token").eq("email", email).eq("mailbox_removing", true);
+    selected = linked ? selected.eq("mailbox_id", id).eq("mailbox_owner", scope.owner) : selected.is("mailbox_id", null);
+    const { data: grant, error } = await selected.maybeSingle();
+    if (error) return serverError("look up mailbox for removal", error);
+    const report = await removeGoogleAccess(grant?.refresh_token, google, removeLabels);
+    if (linked && grant && !report.googleRevoked) {
+      return NextResponse.json({ error: "Google access could not be revoked. Retry disconnecting this mailbox." }, { status: 502 });
+    }
+    // Foreign keys remove just this mailbox's data in the same transaction as the grant.
+    let removing = db.from("users").delete().eq("email", email).eq("mailbox_removing", true);
+    removing = linked ? removing.eq("mailbox_id", id).eq("mailbox_owner", scope.owner) : removing.is("mailbox_id", null);
+    const { error: deleteError } = await removing;
+    if (deleteError) return serverError("delete mailbox", deleteError);
+    report.tables = STUDENT_TABLES.map(([table]) => table);
+    if (!linked) await signOut({ redirect: false });
     return NextResponse.json({ ok: true, ...report });
   } catch (e) {
     return serverError("account delete", e);

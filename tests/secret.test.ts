@@ -67,6 +67,6 @@ test("sign-in stores the token sealed, and every Google call opens it first", as
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync("src/auth.ts", "utf8"), /refresh_token: seal\(account\.refresh_token\)/);
   const gmail = readFileSync("src/lib/gmail.ts", "utf8");
-  assert.match(gmail, /getAccessToken\(stored: string[^)]*\)[^{]*\{\s*const refreshToken = openToken\(stored\)/);
-  assert.match(gmail, /revokeGoogleToken\(stored: string\)[^{]*\{\s*const token = openToken\(stored\)/);
+  assert.match(gmail, /getAccessToken\(stored: string[^)]*\)[^{]*\{\s*const grant = openGmailGrant\(stored\)/);
+  assert.match(gmail, /revokeGoogleToken\(stored: string\)[^{]*\{\s*const grant = openGmailGrant\(stored\)/);
 });

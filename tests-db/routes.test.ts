@@ -16,6 +16,9 @@ process.env.AUTH_SECRET ??= "test-secret-for-route-tests-only-0123456789";
 
 const A = "student.a2026@vitstudent.ac.in";
 const B = "student.b2026@vitstudent.ac.in";
+const CLUB = "routes-test-club@community.example";
+const gmailTokens: string[] = [];
+const revoked: string[] = [];
 let who = B;
 const src = (p: string) => pathToFileURL(path.resolve("src", p)).href;
 
@@ -52,12 +55,12 @@ async function snapshot(user: string) {
   return JSON.stringify([e.data, u.data, p.data]);
 }
 
-async function call(route: string, method: string, opts: { query?: string; body?: unknown; id?: string } = {}) {
+async function call(route: string, method: string, opts: { query?: string; body?: unknown; id?: string; part?: string } = {}) {
   const req = new NextRequest(`http://localhost/api/${route}${opts.query ?? ""}`, {
     method,
     ...(opts.body !== undefined ? { body: JSON.stringify(opts.body), headers: { "content-type": "application/json" } } : {}),
   });
-  const ctx = opts.id ? { params: Promise.resolve({ id: opts.id }) } : undefined;
+  const ctx = opts.id ? { params: Promise.resolve({ id: opts.id, part: opts.part }) } : undefined;
   const res = await routes[route][method](req, ctx);
   return { status: res.status, body: await res.json().catch(() => null) };
 }
@@ -73,28 +76,31 @@ before(async () => {
   mock.module(src("lib/gmail.ts"), {
     namedExports: {
       ...real,
-      getAccessToken: async () => "token",
+      getAccessToken: async (stored: string) => { gmailTokens.push(stored); return stored; },
       ensureLabels: async () => ({ very_important: "L1", priority: "L2", later: "L3", noise: "L4" }),
       setPriorityLabel: async () => {},
       markRead: async () => {},
       markUnread: async () => {},
       batchModify: async () => {},
       getFullMessage: async (_t: string, id: string) => ({ id, from: "Office of DSW", subject: "x", html: null, text: "hi", attachments: [] }),
+      getAttachment: async () => null,
       removeDeltLabels: async () => 0,
-      revokeGoogleToken: async () => {},
+      revokeGoogleToken: async (stored: string) => { revoked.push(stored); return true; },
     },
   });
   routes = {
     emails: await import(src("app/api/emails/route.ts")),
     "emails/id": await import(src("app/api/emails/[id]/route.ts")),
+    "emails/attachment": await import(src("app/api/emails/[id]/attachments/[part]/route.ts")),
     "emails/bulk": await import(src("app/api/emails/bulk/route.ts")),
     rules: await import(src("app/api/rules/route.ts")),
     push: await import(src("app/api/push/route.ts")),
     "settings/ai": await import(src("app/api/settings/ai/route.ts")),
     account: await import(src("app/api/account/route.ts")),
+    sync: await import(src("app/api/sync/route.ts")),
   } as never;
 
-  for (const u of [A, B]) await sb!.from("users").delete().eq("email", u);
+  for (const u of [CLUB, A, B]) await sb!.from("users").delete().eq("email", u);
   const users = await sb!.from("users").insert([
     { email: A, refresh_token: "v1:a-token", gemini_key_enc: "v1:a-key", ai_consent: true },
     { email: B, refresh_token: "v1:b-token" },
@@ -114,7 +120,7 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  for (const u of [A, B]) await sb!.from("users").delete().eq("email", u);
+  for (const u of [CLUB, A, B]) await sb!.from("users").delete().eq("email", u);
 });
 
 test("A sees A's own mail (so the checks below aren't empty)", { skip }, async () => {
@@ -191,4 +197,95 @@ test("B deleting B's account leaves A untouched", { skip }, async () => {
   const after = await call("emails", "GET");
   assert.equal(after.status, 401);
   assert.equal(after.body.gone, true);
+});
+
+test("linked mailbox routes enforce ownership before touching data or Gmail and delete only the selected grant", { skip }, async (t) => {
+  const env = {
+    DELT_GMAIL_PILOT: "1",
+    DELT_GMAIL_PILOT_CLIENT_ID: "routes-pilot-client",
+    DELT_GMAIL_PILOT_CLIENT_SECRET: "routes-pilot-secret",
+    DELT_GMAIL_PILOT_REDIRECT: "https://delt-staging.example/api/mailboxes/callback",
+    DELT_GMAIL_PILOT_ACCOUNTS: JSON.stringify({ [A]: [CLUB], [B]: ["other-club@community.example"] }),
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const otherCampus = await sb!.from("users").insert({ email: B, refresh_token: "v1:b-token" });
+  assert.equal(otherCampus.error, null, otherCampus.error?.message);
+  const saved = await sb!.rpc("save_linked_mailbox", {
+    p_owner: A, p_email: CLUB, p_subject: "verified-subject", p_refresh: "v1:club-token", p_name: "Club",
+  });
+  assert.ok(saved.data, saved.error?.message);
+  const query = "?mailbox=" + saved.data;
+  const personalRow = await sb!.from("emails").insert(mail(CLUB, "shared", { subject: "Club project update", unread: true }));
+  assert.equal(personalRow.error, null, personalRow.error?.message);
+  const endpoint = "https://push.example/a-device";
+
+  const push = await sb!.rpc("subscribe_mailbox_push", {
+    p_owner: A, p_email: CLUB, p_endpoint: endpoint, p_p256dh: "p".repeat(20), p_auth: "auth-test",
+  });
+  assert.equal(push.data, true, push.error?.message);
+  const crossOwner = await sb!.rpc("subscribe_mailbox_push", {
+    p_owner: B, p_email: B, p_endpoint: endpoint, p_p256dh: "p".repeat(20), p_auth: "auth-test",
+  });
+  assert.equal(crossOwner.data, false, crossOwner.error?.message);
+  const campusBefore = await snapshot(A);
+  const personalBefore = await snapshot(CLUB);
+  who = B;
+  const previousTokens = gmailTokens.length;
+  for (const [route, method, opts] of [
+    ["emails", "GET", { query: query + "&q=club" }],
+    ["emails", "PATCH", { query, body: { id: "shared", read: true } }],
+    ["emails/id", "GET", { query, id: "shared" }],
+    ["emails/attachment", "GET", { query, id: "shared", part: "0" }],
+    ["emails/bulk", "POST", { query, body: { ids: ["shared"], read: true } }],
+    ["rules", "GET", { query }],
+    ["rules", "DELETE", { query: query + "&from=dsw@vit.ac.in" }],
+    ["settings/ai", "GET", { query }],
+    ["settings/ai", "POST", { query, body: { consent: true } }],
+    ["settings/ai", "DELETE", { query }],
+    ["push", "GET", { query: query + "&endpoint=" + encodeURIComponent(endpoint) }],
+    ["push", "POST", { query, body: {} }],
+    ["push", "DELETE", { query: query + "&endpoint=" + encodeURIComponent(endpoint) }],
+    ["sync", "POST", { query }],
+    ["sync", "POST", { query: query + "&phase=later" }],
+    ["account", "GET", { query }],
+    ["account", "DELETE", { query, body: {} }],
+  ] as const) {
+    assert.equal((await call(route, method, opts)).status, 403, method + " " + route);
+  }
+  assert.equal(gmailTokens.length, previousTokens);
+  assert.equal(await snapshot(A), campusBefore);
+  assert.equal(await snapshot(CLUB), personalBefore);
+
+  who = A;
+  assert.equal((await call("emails", "GET", { query: query + "&mailbox=" + saved.data })).status, 403);
+  const filtered = await call("emails", "GET", { query: query + "&q=club" });
+  assert.deepEqual(filtered.body.emails.map((m: { subject: string }) => m.subject), ["Club project update"]);
+  assert.equal((await call("emails/id", "GET", { query, id: "shared" })).status, 200);
+  assert.equal((await call("emails/attachment", "GET", { query, id: "shared", part: "0" })).status, 404);
+  assert.deepEqual(gmailTokens.slice(-2), ["v1:club-token", "v1:club-token"]);
+  const write = await call("emails", "PATCH", { query, body: { id: "shared", read: true } });
+  assert.equal(write.status, 200, JSON.stringify(write.body));
+  assert.equal(gmailTokens.at(-1), "v1:club-token");
+  assert.equal((await call("settings/ai", "POST", { query, body: { consent: true } })).status, 403);
+  assert.equal((await call("push", "GET", { query: query + "&endpoint=" + encodeURIComponent(endpoint) })).body.subscribed, true);
+  assert.equal((await call("account", "GET", { query })).body.account, CLUB);
+  assert.equal((await call("account", "DELETE", { body: {} })).status, 409);
+  assert.equal(await snapshot(A), campusBefore);
+
+  process.env.DELT_GMAIL_PILOT = "0";
+  assert.equal((await call("emails", "GET", { query })).status, 403);
+  process.env.DELT_GMAIL_PILOT = "1";
+
+  assert.equal((await call("account", "DELETE", { query, body: { removeLabels: true } })).status, 200);
+  assert.equal(revoked.at(-1), "v1:club-token");
+  assert.equal(await snapshot(A), campusBefore);
+  assert.equal(await snapshot(CLUB), "[[],[],[]]");
+  assert.equal((await call("emails", "GET", { query })).status, 403);
 });

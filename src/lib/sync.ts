@@ -13,7 +13,8 @@ import {
   type ParsedMessage,
 } from "./gmail";
 import type { Classification, Correction } from "./types";
-import { profileFromName, type StudentProfile } from "./profile";
+import { profileFromName } from "./profile";
+import { mailboxPolicy } from "./mailbox-policy";
 import { COOLDOWN_MS, bumpUsage, planAI } from "./ai-quota";
 import { needsReseal, open, openToken, seal } from "./secret";
 import { RULES_MAX } from "./inbox";
@@ -60,19 +61,22 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
   const { data: user, error } = await D.db.from("users").select("*").eq("email", email).single();
   if (error || !user) throw new Error(`No saved Google account for ${email}. Sign in again.`);
 
+  if (user.mailbox_removing) throw new Error("Mailbox removal is in progress.");
+
   let token: string;
   try {
     token = await D.getAccessToken(user.refresh_token);
     // Rows saved before #27 (plain text), or with an old key: re-encrypt now, on the server that owns the key.
     if (needsReseal(user.refresh_token)) {
       const plain = openToken(user.refresh_token);
-      if (plain) await D.db.from("users").update({ refresh_token: seal(plain) }).eq("email", email);
+      if (plain) await D.db.from("users").update({ refresh_token: seal(plain) }).eq("email", email).eq("refresh_token", user.refresh_token);
     }
   } catch (e) {
-    if (e instanceof AccessRevoked) await markRevoked(email);
+    if (e instanceof AccessRevoked) await markRevoked(email, user.refresh_token);
     throw e;
   }
-  const profile: StudentProfile = profileFromName(user.name);
+  const policy = mailboxPolicy(user.email);
+  const profile = policy === "vit" ? profileFromName(user.name) : undefined;
 
   // First run: last FIRST_SYNC_DAYS days. Later runs: everything since the last sync, plus an hour of overlap.
   const since = user.last_synced_at
@@ -107,6 +111,8 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
     priority: c.priority,
   }));
 
+  const rulesFor = (msg: ParsedMessage) => classifyByRules(msg, corrections, profile, Date.now(), policy);
+
   // 1. Download and sort new mail with the free rules.
   const items: { msg: ParsedMessage; c: Classification; rules: RuleResult; byAI: boolean }[] = [];
   for (let i = 0; i < todo.length; i += PARALLEL) {
@@ -114,7 +120,7 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
       todo.slice(i, i + PARALLEL).map(async (id) => {
         try {
           const msg = await D.getMessage(token, id);
-          const rules = classifyByRules(msg, corrections, profile);
+          const rules = rulesFor(msg);
           items.push({ msg, c: rules, rules, byAI: false });
         } catch (e) {
           const message = (e as Error).message;
@@ -128,10 +134,11 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
   // 2. Ask free Gemini about the new mails that matter most or that the rules weren't sure about.
   // The shared key is split fairly between students (see ai-quota.ts); a student's own key isn't limited.
   const plan = planAI({
+    policy,
     consent: user.ai_consent ?? null, // nothing goes to Gemini without the student's yes (#31)
-    ownKey: open(user.gemini_key_enc),
+    ownKey: policy === "vit" ? open(user.gemini_key_enc) : null,
     sharedKey: process.env.GEMINI_API_KEY,
-    sharedCooldownUntil: await sharedCooldownUntil(),
+    sharedCooldownUntil: policy === "vit" ? await sharedCooldownUntil() : null,
     usedDay: user.ai_day ?? null,
     usedToday: user.ai_calls ?? 0,
     now: Date.now(),
@@ -144,7 +151,7 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     lastAI = Date.now();
     aiUsed++;
-    return D.classifyWithAI(msg, corrections.slice(0, 30), profile, plan.key ?? undefined);
+    return D.classifyWithAI(msg, corrections.slice(0, 30), profile, plan.key ?? undefined, policy);
   };
   const aiTimeLeft = () => !aiStopped && aiUsed < plan.allowance && Date.now() - started < AI_TIME_BUDGET_MS;
   const onAIError = (id: string, e: unknown) => {
@@ -164,7 +171,7 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
   for (const item of mode === "full" ? candidates : []) {
     if (!aiTimeLeft()) break;
     try {
-      item.c = checkAI(await askAI(item.msg), item.rules, item.msg); // #103, #104
+      item.c = checkAI(await askAI(item.msg), item.rules, item.msg, policy); // #103, #104
       item.byAI = true;
       result.sortedByAI++;
     } catch (e) {
@@ -232,14 +239,15 @@ export async function syncUser(email: string, mode: SyncMode = "full"): Promise<
       if (!aiTimeLeft()) break;
       try {
         const msg = await D.getMessage(token, row.id);
-        const rules = classifyByRules(msg, corrections, profile);
-        if (row.low && rules.confidence >= 0.6) continue; // the rules were sure: leave it
-        const c = checkAI(await askAI(msg), rules, msg); // #103, #104
+        const rules = rulesFor(msg);
+        if (row.low && rules.confidence >= 0.6) continue;
+        const c = checkAI(await askAI(msg), rules, msg, policy); // #103, #104
         await D.db
           .from("emails")
           .update({ ...c, sorted_by: "ai", gmail_labeled: c.priority === row.priority })
           .eq("id", row.id)
-          .eq("user_email", email);
+          .eq("user_email", email)
+          .eq("user_corrected", false);
         result.rechecked++;
       } catch (e) {
         onAIError(row.id, e);
@@ -345,8 +353,8 @@ export async function finishSyncLater(email: string) {
 
 /** Issue #10: remember that Google access is gone, so the app asks the student to sign in
  *  again and background sync stops trying. Cleared on the next sign-in (auth.ts). */
-export async function markRevoked(email: string) {
-  await D.db.from("users").update({ access_revoked: true }).eq("email", email); // no-op on an older database
+export async function markRevoked(email: string, refresh: string) {
+  await D.db.from("users").update({ access_revoked: true }).eq("email", email).eq("refresh_token", refresh); // no-op on an older database
 }
 
 // ---------- shared Gemini key cooldown, stored in app_state so every sync sees it ----------

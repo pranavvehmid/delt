@@ -2,7 +2,8 @@ import "server-only";
 import type { Priority } from "./supabase";
 import type { CampusVenue } from "./campus-venues";
 import { parseUnsubscribe } from "./insights";
-import { openToken } from "./secret";
+import { openGmailGrant } from "./google-grant";
+import { pilotConfig } from "./google-config";
 import { createHash } from "node:crypto";
 import { MAX_ATTACHMENT, SHOWN_TYPES, type Attachment } from "./attachments";
 export type { Attachment };
@@ -34,17 +35,27 @@ export const isRevokedAnswer = (status: number, body: string) => (status === 400
 
 /** Takes the refresh token as stored in the database (encrypted, #27) and returns a short-lived access token. */
 export async function getAccessToken(stored: string, attempt = 0): Promise<string> {
-  const refreshToken = openToken(stored);
-  if (!refreshToken) throw new AccessRevoked(); // key lost or row tampered with: ask the student to sign in again
-  const key = keyOf(refreshToken);
+  const grant = openGmailGrant(stored);
+  if (!grant) throw new AccessRevoked();
+  let clientId = process.env.AUTH_GOOGLE_ID!;
+  let clientSecret = process.env.AUTH_GOOGLE_SECRET!;
+  if (grant.issuer === "external") {
+    const config = pilotConfig();
+    if (grant.clientId !== config?.clientId || !config.accounts.get(grant.owner)?.has(grant.email)) {
+      throw new Error("This mailbox is outside the Gmail pilot or needs a new pilot connection.");
+    }
+    ({ clientId, clientSecret } = config);
+  }
+  const { refreshToken } = grant;
+  const key = keyOf(JSON.stringify([grant.issuer, clientId, refreshToken]));
   const hit = tokens.get(key);
   if (hit && hit.until > Date.now()) return hit.access;
   const res = await fetchWithin("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: process.env.AUTH_GOOGLE_ID!,
-      client_secret: process.env.AUTH_GOOGLE_SECRET!,
+      client_id: clientId,
+      client_secret: clientSecret,
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     }),
@@ -439,8 +450,13 @@ export async function removeDeltLabels(token: string): Promise<number> {
 
 /** Tells Google to cancel DELT's access for this student. */
 export async function revokeGoogleToken(stored: string): Promise<boolean> {
-  const token = openToken(stored);
-  if (!token) return false;
+  const grant = openGmailGrant(stored);
+  if (!grant) return false;
+  const token = grant.refreshToken;
+  // Google revokes by token. Drop cached access to this grant even if the pilot is switched off.
+  const key = keyOf(JSON.stringify([grant.issuer, grant.issuer === "external" ? grant.clientId : process.env.AUTH_GOOGLE_ID, token]));
+  const hit = tokens.get(key);
+  if (hit) forgetAccess(hit.access);
   const res = await fetchWithin("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
