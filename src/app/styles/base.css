@@ -224,11 +224,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .row-acts { display: flex; align-items: center; gap: 2px; padding-left: 8px; border-bottom: 1px solid var(--line); }
 .row-acts.hover-only { position: absolute; right: 0; top: 0; bottom: 1px; background: linear-gradient(90deg, transparent, var(--bg) 22%); padding-left: 32px; opacity: 0; pointer-events: none; border: 0; transition: opacity 0.2s; }
 .inbox-row-slide .row-acts.hover-only { right: 44px; }
-.row-star-slot { display: grid; flex: 0 0 44px; place-items: center; }
-.iconbtn.row-star { width: 44px; height: 44px; }
+.iconbtn.row-star { align-self: center; flex: 0 0 44px; width: 44px; height: 44px; font-size: 22px; line-height: 1; }
 .row-star:focus-visible { outline-offset: -3px; }
-.row-star[aria-pressed="true"] svg { fill: currentColor; }
-@media (hover: hover) { .row:hover .row-acts.hover-only { opacity: 1; pointer-events: auto; } .row:hover .time { visibility: hidden; } }
+@media (hover: hover) { .row:hover .row-acts.hover-only { opacity: 1; } .row:hover .row-acts.hover-only button { pointer-events: auto; } .row:hover .time { visibility: hidden; } }
 .iconbtn.check.on { color: #1f9d55; }
 
 .foot { text-align: center; font-size: 12.5px; padding: 24px 0 8px; }
@@ -413,7 +411,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
    ========================================================= */
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* row buttons show when a keyboard reaches them, not only on hover */
-.row:focus-within .row-acts.hover-only { opacity: 1; pointer-events: auto; }
+.row:focus-within .row-acts.hover-only { opacity: 1; }
+.row:focus-within .row-acts.hover-only button { pointer-events: auto; }
 .row:focus-within .time { visibility: hidden; }
 [data-autofocus]:focus { outline: none; }
 /* long lists: the browser skips drawing days that are off screen */

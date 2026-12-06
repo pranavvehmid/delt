@@ -1,6 +1,6 @@
 // #242: mailbox-wide reference mail in the built inbox.
 import { expect, test } from "@playwright/test";
-import { bigInbox, mockApi, searchBox, smallInbox } from "./mock";
+import { bigInbox, mockApi, smallInbox } from "./mock";
 
 const row = (id: string) => `li.row[data-mail="${id}"]`;
 
@@ -69,7 +69,7 @@ test("Starred intersects search, unread and pile and restores the selected view"
   await view.click();
   await page.reload();
   await expect(view).toHaveAttribute("aria-pressed", "true");
-  const box = await searchBox(page);
+  const box = page.getByRole("textbox", { name: "Search mail" });
   await box.fill("Scholarship");
   await expect(page.locator(row("ancient"))).toBeVisible();
   await box.fill("Notice");
