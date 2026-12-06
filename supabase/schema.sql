@@ -40,6 +40,9 @@ alter table emails add column if not exists sorted_by text not null default 'rul
 -- Mirrors Gmail's UNREAD label; refreshed on every sync. Drives the NEW deck.
 alter table emails add column if not exists unread boolean not null default false;
 
+alter table emails add column if not exists starred boolean not null default false;
+create index if not exists emails_user_starred_idx on emails (user_email, received_at desc, id) where starred;
+
 -- One row per student per mail. Gmail message ids are per mailbox, so two
 -- students can receive mail with the same id; the key must include the owner.
 do $$

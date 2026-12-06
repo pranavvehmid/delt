@@ -31,6 +31,7 @@ export type EmailRow = {
   reason: string | null;
   user_corrected: boolean;
   is_done: boolean;
+  starred: boolean;
   gmail_labeled: boolean;
   /** "manual": moved by the student without teaching a rule (#46); never re-sorted. */
   sorted_by: "rules" | "ai" | "manual";

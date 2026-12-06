@@ -52,13 +52,14 @@ export const cleanSubject = (s: string | null) =>
 export const initials = (n: string) =>
   n.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w) && !/^(of|the|and|for|at|in|to)$/i.test(w)).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 
-export type Filter = { pile: Priority | "all"; unreadOnly: boolean; query: string };
+export type Filter = { pile: Priority | "all"; unreadOnly: boolean; starredOnly?: boolean; query: string };
 
 /** Mail matching the chips and search box, newest first. Nothing is ever hidden by "All". */
-export function filterMail<T extends Mail>(mails: T[], f: Filter): T[] {
+export function filterMail<T extends Mail & { starred?: boolean }>(mails: T[], f: Filter): T[] {
   const q = f.query.trim().toLowerCase();
   return mails
     .filter((m) => f.pile === "all" || m.priority === f.pile)
+    .filter((m) => !f.starredOnly || m.starred)
     .filter((m) => !f.unreadOnly || m.unread)
     .filter((m) => !q || [m.subject, m.from_name, m.from_address, m.summary].some((s) => s?.toLowerCase().includes(q)))
     .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));

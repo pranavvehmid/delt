@@ -2,21 +2,24 @@
 
 // The Inbox tab: search, pile chips, the Unread switch and the list of mail.
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EmailRow, Priority } from "@/lib/supabase";
-import { PILES, pileLabel, type groupByDay, type pileCounts } from "@/lib/inbox";
-import { Empty, Skeleton } from "./list-states";
+import type { EmailRow } from "@/lib/supabase";
+import { PILES, pileLabel, type Filter, type groupByDay, type pileCounts } from "@/lib/inbox";
+import { Empty, LoadError, Skeleton } from "./list-states";
 import { MailRow, type RowActions } from "./mail-row";
 import type { Look } from "./use-look";
 
-export type Filters = { pile: Priority | "all"; unreadOnly: boolean; query: string };
+export type Filters = Required<Filter>;
 
 type Props = {
   filters: Filters;
   setFilters: (f: Partial<Filters>) => void;
   loaded: boolean;
+  retryFocus: (() => void) | null;
   total: number; // all loaded mail, so paging re-arms after each page
   shown: EmailRow[];
   pinned: EmailRow[];
+  references: EmailRow[];
+  offline: boolean;
   days: ReturnType<typeof groupByDay<EmailRow>>;
   counts: ReturnType<typeof pileCounts>;
   posOf: Map<string, number>;
@@ -51,7 +54,7 @@ export function SearchBox({ query, onChange }: { query: string; onChange: (q: st
 
 export default function InboxList(p: Props) {
   const { filters, setFilters, loaded, shown, pinned, days, counts, now } = p;
-  const { pile, unreadOnly, query } = filters;
+  const { pile, unreadOnly, starredOnly, query } = filters;
 
   // #59: a fade on the chips' right edge while some are scrolled out of sight
   const chipsRef = useRef<HTMLElement>(null);
@@ -70,7 +73,7 @@ export default function InboxList(p: Props) {
 
   // #60: after a filter change, draw the first screens of rows at once and the rest right
   // after, as an interruptible update, so the tap answers quickly even with hundreds of mails.
-  const filterKey = `${pile}|${unreadOnly}|${query}`;
+  const filterKey = `${pile}|${unreadOnly}|${starredOnly}|${query}`;
   const [cap, setCap] = useState({ key: filterKey, n: FIRST_ROWS });
   if (cap.key !== filterKey) setCap({ key: filterKey, n: FIRST_ROWS });
   useEffect(() => {
@@ -85,13 +88,13 @@ export default function InboxList(p: Props) {
     };
   }, [cap]);
   const drawnDays = useMemo(() => {
-    let left = cap.n - pinned.length;
+    let left = cap.n - pinned.length - p.references.length;
     return days.map((d) => {
       const draw = left <= 0 ? [] : d.mails.slice(0, left);
       left -= draw.length;
       return { ...d, draw };
     }).filter((d) => d.draw.length > 0);
-  }, [days, cap.n, pinned.length]);
+  }, [days, cap.n, pinned.length, p.references.length]);
 
   // load the next page when the end of the list comes near
   const sentinel = useRef<HTMLDivElement>(null);
@@ -106,6 +109,7 @@ export default function InboxList(p: Props) {
   }, [canLoadOlder, loadOlder, p.total]);
 
   const unreadShown = shown.filter((m) => m.unread).map((m) => m.id);
+  const searchScope = [pile !== "all" && pileLabel(pile), unreadOnly && "unread", starredOnly && "starred"].filter(Boolean).join(" ");
   const row = (m: EmailRow) => (
     <MailRow key={m.id} m={m} now={now} pos={p.posOf.get(m.id) ?? 0} on={p.rowActions} current={p.currentId === m.id} query={query} look={p.look} hover={p.hover} />
   );
@@ -125,19 +129,28 @@ export default function InboxList(p: Props) {
       </nav>
 
       <div className="listbar">
-        <label className="toggle">
-          <input type="checkbox" checked={unreadOnly} onChange={(e) => setFilters({ unreadOnly: e.target.checked })} />
-          <span className="knob" aria-hidden="true" />
-          Unread only <span className="muted">({counts[pile].unread})</span>
-        </label>
-        {unreadShown.length > 0 && (
+        <div className="list-controls" role="group" aria-label="Inbox filters">
+          <label className="toggle">
+            <input type="checkbox" checked={unreadOnly} onChange={(e) => setFilters({ unreadOnly: e.target.checked })} />
+            <span className="knob" aria-hidden="true" />
+            Unread only <span className="muted">({counts[pile].unread})</span>
+          </label>
+          <button className={`fchip p-all starred-filter${starredOnly ? " on" : ""}`} aria-pressed={starredOnly} onClick={() => setFilters({ starredOnly: !starredOnly })}>
+            Starred
+          </button>
+        </div>
+        {loaded && !(starredOnly && p.retryFocus) && unreadShown.length > 0 && (
           <button className="link" onClick={() => p.onMarkAllRead(unreadShown)}>
             Mark all read
           </button>
         )}
       </div>
 
-      {!loaded ? (
+      {p.retryFocus && !starredOnly && <p role="status">Couldn&apos;t load pins. <button className="link" onClick={p.retryFocus}>Retry pins</button></p>}
+      {starredOnly && p.offline && <p className="muted">Offline · showing saved mail on this device</p>}
+      {p.retryFocus && starredOnly ? (
+        <LoadError onRetry={p.retryFocus} />
+      ) : !loaded ? (
         <Skeleton />
       ) : shown.length === 0 ? (
         <Empty
@@ -145,12 +158,14 @@ export default function InboxList(p: Props) {
             query && p.searching
               ? "Searching…"
               : query
-                ? `Nothing matches “${query.trim()}”${pile !== "all" || unreadOnly ? ` in ${[pile !== "all" ? pileLabel(pile) : "", unreadOnly ? "unread mail" : ""].filter(Boolean).join(", ")}` : ""}`
-                : unreadOnly
+                ? `Nothing matches “${query.trim()}”${searchScope ? ` in ${searchScope} mail` : ""}`
+                : starredOnly
+                  ? unreadOnly ? "No unread starred mail" : "No starred mail"
+                  : unreadOnly
                   ? "No unread mail"
                   : "No mail here"
           }
-          hint={query && !p.searching && pile === "all" && !unreadOnly ? "Try a sender or a word from the subject." : ""}
+          hint={query && !p.searching && pile === "all" && !unreadOnly && !starredOnly ? "Try a sender or a word from the subject." : ""}
         >
           {/* #57: one tap to widen an empty search or filter */}
           {!p.searching && pile !== "all" && (
@@ -161,6 +176,11 @@ export default function InboxList(p: Props) {
           {!p.searching && unreadOnly && (
             <button className="pillbtn" onClick={() => setFilters({ unreadOnly: false })}>
               Include read mail
+            </button>
+          )}
+          {!p.searching && starredOnly && (
+            <button className="pillbtn" onClick={() => setFilters({ starredOnly: false })}>
+              Include unstarred mail
             </button>
           )}
           {query && !p.searching && (
@@ -180,6 +200,12 @@ export default function InboxList(p: Props) {
                 Got it
               </button>
             </p>
+          )}
+          {p.references.length > 0 && (
+            <section className="day" aria-labelledby="pinned-mail">
+              <h2 className="dayhead" id="pinned-mail">Pinned</h2>
+              <ul className="rows">{p.references.map(row)}</ul>
+            </section>
           )}
           {pinned.length > 0 && (
             <section className="day needs" aria-labelledby="needs-you">
@@ -204,7 +230,7 @@ export default function InboxList(p: Props) {
           ))}
         </>
       )}
-      {loaded && !query.trim() && (
+      {loaded && !starredOnly && !query.trim() && (
         <div ref={sentinel} className="foot muted" aria-live="polite">
           {more ? (
             <button className="link" onClick={loadOlder} disabled={p.loadingOlder}>
