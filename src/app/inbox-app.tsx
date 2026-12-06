@@ -24,6 +24,7 @@ import InboxList, { SearchBox, SearchIcon, type Filters } from "./inbox-list";
 import type { RowActions } from "./mail-row";
 import { TabBar, TopTabs } from "./tabs";
 import { Toast, useToast } from "./toast";
+import { useStars } from "./use-stars";
 import { useMail, useSearch } from "./use-mail";
 import { useMailActions, type Patch } from "./use-mail-actions";
 import { PULL_AT, goTab, restoreScroll, usePullToRefresh, useRoute, useSwipeHint, useWide } from "./use-screen";
@@ -44,7 +45,7 @@ type Props = {
 };
 
 export default function InboxApp(props: Props) {
-  return <MailboxSelection.Provider value={props.mailboxId}><MailboxInbox key={props.mailboxId} {...props} /></MailboxSelection.Provider>;
+  return <MailboxSelection.Provider value={props.mailboxId}><MailboxInbox key={props.mailboxId ?? props.email} {...props} /></MailboxSelection.Provider>;
 }
 
 function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkFailed, mailboxPath, signOutAction, signInAction }: Props) {
@@ -54,10 +55,13 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
   const data = useMail(email, !mailboxes);
   const { mails, due, offline, load, setReauth, setOffline, loadError } = data;
   const accessLost = data.mailboxUnavailable || (pilot && data.signedOut);
-  const [filters, setFiltersState] = useState<Filters>({ pile: "all", unreadOnly: false, query: "" });
+  const starData = useStars(mails !== null && !offline && !accessLost && !data.signedOut, data.savedAt, data.lostAccess);
+  const stars = accessLost ? null : starData.stars;
+  const starFilterKey = `delt-starred:${mailboxId ?? email.toLowerCase()}`;
+  const [filters, setFiltersState] = useState<Filters>({ pile: "all", unreadOnly: false, starredOnly: false, query: "" });
   const setFilters = useCallback((f: Partial<Filters>) => setFiltersState((s) => ({ ...s, ...f })), []);
-  const { pile, unreadOnly, query } = filters;
-  const { hits, setHits, searching } = useSearch(query);
+  const { pile, unreadOnly, starredOnly, query } = filters;
+  const { hits, setHits, searching } = useSearch(starredOnly ? "" : query);
   const { sync, syncing, syncedAt, backlog } = useSync({ load, setReauth, setOffline, say: setToast, storageMailbox });
   const now = useNow();
   const route = useRoute(storageMailbox);
@@ -81,7 +85,7 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
   const [commandsOpen, setCommandsOpen] = useState(false);
   const openCommands = useCallback(() => setCommandsOpen(true), []);
   const [searchOpen, setSearchOpen] = useState(false); // #102: phones only
-  const { findMail, patch, markAllRead, answerAi } = useMailActions({ ...data, hits: accessLost ? null : hits, setHits, say: setToast });
+  const { findMail, patch, toggleStar, markAllRead, answerAi } = useMailActions({ ...data, ...starData, stars, hits: accessLost ? null : hits, setHits, say: setToast });
 
   const loudSync = useCallback(() => sync(true), [sync]);
   const pull = usePullToRefresh(!route.mailId && route.tab === "inbox", loudSync);
@@ -103,10 +107,11 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
   const closeMail = () => (!wide && history.length > 1 && route.mailId ? history.back() : (location.hash = `#/${route.tab}`));
 
   // Row handlers that never change identity, so a tap re-renders only the row that changed (#20)
-  const act = useRef<{ openMail: (m: EmailRow) => void; patch: (id: string, p: Patch) => void; learned: () => void } | null>(null);
-  act.current = { openMail, patch: (id, p) => patch(id, p), learned: () => swipeHint && dismissSwipeHint() };
+  const act = useRef<{ openMail: (m: EmailRow) => void; patch: (id: string, p: Patch) => void; toggleStar: (m: EmailRow) => Promise<void>; learned: () => void } | null>(null);
+  act.current = { openMail, toggleStar, patch: (id, p) => patch(id, p), learned: () => swipeHint && dismissSwipeHint() };
   const rowActions = useMemo<RowActions>(
     () => ({
+      star: (m) => act.current?.toggleStar(m),
       open: (m) => act.current?.openMail(m),
       read: (m) => (act.current?.patch(m.id, { read: m.unread }), act.current?.learned()),
       done: (m) => (act.current?.patch(m.id, { is_done: !m.is_done }), act.current?.learned()),
@@ -120,14 +125,28 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
   // #211: the badge says something needs you: unread Urgent and Priority only, not promotions
   const badge = counts.very_important.unread + counts.priority.unread;
   const visibleHits = accessLost ? null : hits;
-  const searchable = useMemo(() => (visibleHits ? mergeMore(all, visibleHits) : all), [all, visibleHits]);
-  const shown = useMemo(() => filterMail(searchable, { pile, unreadOnly, query }), [searchable, pile, unreadOnly, query]);
-  // #23: in All (no search), what needs you comes first; those mails move up instead of repeating
-  const pinned = useMemo(() => (pile === "all" && !query.trim() ? needsYou(shown, now) : []), [pile, query, shown, now]);
+  const matches = useMemo(() => visibleHits ? mergeMore(all, visibleHits) : all, [all, visibleHits]);
+  const savedStars = useMemo(() => stars ?? matches.filter((m) => m.starred), [stars, matches]);
+  const showPins = pile === "all" && !starredOnly && !query.trim();
+  const references = useMemo(() => showPins
+    ? filterMail(savedStars, filters).slice(0, 3) : [], [showPins, savedStars, filters]);
+  const shown = useMemo(() => {
+    if (starredOnly) return filterMail(savedStars, filters);
+    // Search and paged inbox responses can predate a confirmed star change.
+    const ids = stars && new Set(stars.map((m) => m.id));
+    const rows = ids ? matches.map((m) => !!m.starred === ids.has(m.id) ? m : { ...m, starred: ids.has(m.id) }) : matches;
+    return filterMail(mergeMore(references, rows), filters);
+  }, [matches, stars, savedStars, starredOnly, filters, references]);
+  const filterCounts = useMemo(() => starredOnly ? pileCounts(savedStars) : counts, [counts, starredOnly, savedStars]);
+  const belowPins = useMemo(() => {
+    const ids = new Set(references.map((m) => m.id));
+    return references.length ? shown.filter((m) => !ids.has(m.id)) : shown;
+  }, [references, shown]);
+  const pinned = useMemo(() => showPins ? needsYou(belowPins, now) : [], [showPins, belowPins, now]);
   const rest = useMemo(() => {
     const ids = new Set(pinned.map((m) => m.id));
-    return ids.size ? shown.filter((m) => !ids.has(m.id)) : shown;
-  }, [shown, pinned]);
+    return pinned.length ? belowPins.filter((m) => !ids.has(m.id)) : belowPins;
+  }, [belowPins, pinned]);
   const days = useMemo(() => groupByDay(rest, now), [rest, now]);
   // #230: the pile and "Unread only" are kept on this device, the search for this visit
   const filtersLoaded = useRef(false);
@@ -135,17 +154,18 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
     try {
       const saved = JSON.parse(localStorage.getItem(`delt-filters${storageMailbox ? ":" + storageMailbox : ""}`) || "{}");
       const query = sessionStorage.getItem(`delt-query${storageMailbox ? ":" + storageMailbox : ""}`) || "";
-      setFilters({ ...(["all", "very_important", "priority", "later", "noise"].includes(saved.pile) ? { pile: saved.pile } : {}), unreadOnly: saved.unreadOnly === true, query });
+      setFilters({ ...(["all", "very_important", "priority", "later", "noise"].includes(saved.pile) ? { pile: saved.pile } : {}), unreadOnly: saved.unreadOnly === true, starredOnly: localStorage.getItem(starFilterKey) === "1", query });
     } catch {}
     filtersLoaded.current = true;
-  }, [setFilters, storageMailbox]);
+  }, [setFilters, storageMailbox, starFilterKey]);
   useEffect(() => {
     if (!filtersLoaded.current) return;
     try {
+      localStorage.setItem(starFilterKey, filters.starredOnly ? "1" : "0");
       localStorage.setItem(`delt-filters${storageMailbox ? ":" + storageMailbox : ""}`, JSON.stringify({ pile: filters.pile, unreadOnly: filters.unreadOnly }));
       sessionStorage.setItem(`delt-query${storageMailbox ? ":" + storageMailbox : ""}`, filters.query);
     } catch {}
-  }, [filters, storageMailbox]);
+  }, [filters, storageMailbox, starFilterKey]);
   // #197: coming back to a tab returns to where you were on it
   const firstTab = useRef(true);
   useEffect(() => {
@@ -174,13 +194,13 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
     };
   }, [hasMail, look, route.tab]);
   // Grid look: each row's place in the list (P1 is the leader)
-  const posOf = useMemo(() => new Map([...pinned, ...rest].map((m, i) => [m.id, i + 1])), [pinned, rest]);
+  const posOf = useMemo(() => new Map([...references, ...pinned, ...rest].map((m, i) => [m.id, i + 1])), [references, pinned, rest]);
   const buckets = useMemo(() => deadlineBuckets(mergeMore(all, due), now), [all, due, now]);
   const dueCount = openDeadlines(buckets);
   // the overview counts what needs you across all mail, whatever filter the list has
   const needsAll = useMemo(() => needsYou(all, now), [all, now]);
   const open = route.mailId ? findMail(route.mailId) : null;
-  const order = route.tab === "deadlines" ? BUCKETS.flatMap((b) => buckets[b]) : [...pinned, ...rest];
+  const order = route.tab === "deadlines" ? BUCKETS.flatMap((b) => buckets[b]) : [...references, ...pinned, ...rest];
   const at = route.mailId ? order.findIndex((m) => m.id === route.mailId) : -1;
   const openSettings = (section?: "data" | "rules") => {
     setSettingsSection(section);
@@ -305,15 +325,18 @@ function MailboxInbox({ email, name, mailboxId, mailboxes, linked = false, linkF
           key="inbox"
           filters={filters}
           setFilters={setFilters}
-          loaded={mails !== null}
+          loaded={mails !== null && (!starredOnly || stars !== null || offline || data.signedOut || accessLost)}
+          retryFocus={!offline && !accessLost && starData.error ? starData.retry : null}
+          offline={offline}
+          references={references}
           total={all.length}
           shown={shown}
           pinned={pinned}
           days={days}
-          counts={counts}
+          counts={filterCounts}
           posOf={posOf}
           searching={searching}
-          more={data.more}
+          more={!starredOnly && data.more}
           loadingOlder={data.loadingOlder}
           loadOlder={data.loadOlder}
           onMarkAllRead={markAllRead}

@@ -33,6 +33,16 @@ export function useMail(email: string, cacheAllowed: boolean) {
   // #92: the deadline list (up to 300 rows) is fetched on first load, when new mail came in, or
   // every 30 minutes, not on every refresh
   const dueAt = useRef(0);
+  const lostAccess = useCallback((status: number) => {
+    if (!cacheAllowed || status === 403) {
+      setMails([]);
+      setDue([]);
+      setMore(false);
+      setSavedAt(null);
+    }
+    setSignedOut(status === 401);
+    setMailboxUnavailable(status === 403);
+  }, [cacheAllowed]);
   const load = useCallback(async (newMail = false) => {
     let r: Response, d: Response | null;
     const wantDue = newMail || Date.now() - dueAt.current > 30 * 60_000;
@@ -43,14 +53,7 @@ export function useMail(email: string, cacheAllowed: boolean) {
       return false;
     }
     if (r.status === 401 || r.status === 403) {
-      if (!cacheAllowed || r.status === 403) {
-        setMails([]);
-        setDue([]);
-        setMore(false);
-        setSavedAt(null);
-      }
-      setSignedOut(r.status === 401);
-      setMailboxUnavailable(r.status === 403);
+      lostAccess(r.status);
       return false;
     }
     setSignedOut(false);
@@ -73,7 +76,7 @@ export function useMail(email: string, cacheAllowed: boolean) {
     }
     if (r.ok) setSavedAt(Date.now());
     return r.ok;
-  }, [mailboxFetch, cacheAllowed]);
+  }, [mailboxFetch, lostAccess]);
 
   // Scrolling near the end loads the next older page (#11).
   const olderBusy = useRef(false);
@@ -127,7 +130,7 @@ export function useMail(email: string, cacheAllowed: boolean) {
     return () => clearTimeout(t);
   }, [mails, due, offline, savedAt, email, cacheAllowed]);
 
-  return { loadError, signedOut, mailboxUnavailable, mails, setMails, more, loadingOlder, due, setDue, reauth, setReauth, syncProblem, aiConsent, setAiConsent, offline, setOffline, savedAt, load, loadOlder };
+  return { lostAccess, loadError, signedOut, mailboxUnavailable, mails, setMails, more, loadingOlder, due, setDue, reauth, setReauth, syncProblem, aiConsent, setAiConsent, offline, setOffline, savedAt, load, loadOlder };
 }
 
 /** Search covers all stored mail on the server, not only the loaded pages (#11). */

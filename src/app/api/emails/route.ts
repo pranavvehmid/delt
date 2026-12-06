@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { allRows } from "@/lib/all-rows";
 import { requestMailbox } from "@/lib/mailboxes";
 import { serverError } from "@/lib/api-error";
 import { db, type Priority } from "@/lib/supabase";
@@ -10,7 +11,7 @@ import { limited } from "@/lib/rate-limit";
 import { seenIsStale } from "@/lib/schedule";
 
 // user_email stays: the database tests use it to prove no student ever gets another's mail
-const LIST_COLUMNS = "id, user_email, thread_id, from_name, from_address, subject, snippet, received_at, priority, summary, deadline, reason, user_corrected, is_done, unread";
+const LIST_COLUMNS = "id, user_email, thread_id, from_name, from_address, subject, snippet, received_at, priority, summary, deadline, reason, user_corrected, is_done, unread, starred";
 
 // GET /api/emails                       newest mail, one page
 //     ?before=<received_at>             the next older page (scrolling down)
@@ -26,6 +27,13 @@ export async function GET(req: NextRequest) {
   if (tooMany) return tooMany;
 
   const p = req.nextUrl.searchParams;
+  if (p.get("focus") === "starred") {
+    const { data, error } = await allRows((from, to) => db.from("emails").select(LIST_COLUMNS)
+      .eq("user_email", email).eq("starred", true)
+      .order("received_at", { ascending: false }).order("id").range(from, to));
+    if (error) return serverError("emails", error);
+    return NextResponse.json({ emails: data }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const priority = p.get("priority");
   const days = Number(p.get("days"));
   const before = p.get("before");
@@ -68,6 +76,7 @@ const Patch = z.object({
   id: z.string(),
   priority: z.enum(["very_important", "priority", "later", "noise"]).optional(),
   category: z.enum(CATEGORIES).optional(),
+  starred: z.boolean().optional(),
   is_done: z.boolean().optional(),
   read: z.boolean().optional(),
   /** false = move only this mail, don't make a rule for the sender (#46) */
@@ -93,13 +102,14 @@ export async function PATCH(req: NextRequest) {
 
   const parsed = Patch.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Bad request" }, { status: 400 });
-  const { id, priority, category, is_done, read, teach, deadline } = parsed.data;
+  const { id, priority, category, is_done, read, teach, deadline, starred } = parsed.data;
 
   const update: Record<string, unknown> = {};
   // #111: a new pile is "not yet in Gmail" until Gmail confirms, so sync retries a failure
   if (priority) Object.assign(update, teach === false ? { priority, user_corrected: false, sorted_by: "manual", gmail_labeled: false } : { priority, user_corrected: true, gmail_labeled: false });
   if (category) Object.assign(update, { category, user_corrected: true });
   if (is_done !== undefined) update.is_done = is_done;
+  if (starred !== undefined) update.starred = starred;
   if (deadline !== undefined) update.deadline = deadline;
   if (read !== undefined) update.unread = !read;
 

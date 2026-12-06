@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-12-05.
+Updated 2026-12-06.
 
 ## Live
 - Production runs `b75b68c`, the Grid refresh and issues #100 and #221 on top of the previous
@@ -8,6 +8,9 @@ Updated 2026-12-05.
 - The later changes from `main` need a separate release after checking the production Supabase
   schema, including `users.name` and the later-sync lock.
 - Android app: `app-latest` release, signed with the `delt` key; Digital Asset Links verified (`linked: true`).
+
+## Inbox stars (#242)
+- The inbox can pin three reference emails and search every star in the selected mailbox. Apply the additive star migration before releasing this code. See [the release procedure](RELEASE_STARS.md).
 
 ## Finished (pushed, CI green)
 - Sorting: rules + optional Gemini check; 63-mail held-out set at 100% (#24).

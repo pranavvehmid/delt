@@ -225,7 +225,7 @@ Label `audit-2026-11-07`. Severity: 1 critical, 28 major, 79 minor.
 - #239 Search with filters: sender, pile, date, attachments
 - #240 Select several mails and act on them at once
 - #241 Snooze a mail until a time
-- #242 Pin mails to the top
+- #242 Implemented row stars, three cross-date pins and a mailbox-wide Starred view. Production promotion pending.
 - #243 Custom piles beyond the four
 - #244 Weekly look-ahead summary
 - #245 Morning briefing

@@ -2,7 +2,7 @@
 
 // Changes to mail: shown on screen at once, then saved and mirrored to Gmail, with Undo.
 import { useMailboxFetch } from "./mailbox-selection";
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import type { EmailRow, Priority } from "@/lib/supabase";
 import { cleanSender, pileLabel } from "@/lib/inbox";
 import type { ToastMsg } from "./toast";
@@ -12,11 +12,16 @@ export type Patch = { read?: boolean; is_done?: boolean; priority?: Priority; te
 type Lists = {
   mails: EmailRow[] | null;
   hits: EmailRow[] | null;
+  stars: EmailRow[] | null;
+  setStars: Dispatch<SetStateAction<EmailRow[] | null>>;
+  saved: (mail: EmailRow, starred: boolean) => void;
   due: EmailRow[];
   setMails: Dispatch<SetStateAction<EmailRow[] | null>>;
   setHits: Dispatch<SetStateAction<EmailRow[] | null>>;
   setDue: Dispatch<SetStateAction<EmailRow[]>>;
   offline: boolean;
+  load: () => Promise<boolean>;
+  lostAccess: (status: number) => void;
   setAiConsent: (c: boolean | null) => void;
   say: (t: ToastMsg) => void;
 };
@@ -31,19 +36,51 @@ export function apply(m: EmailRow, p: Patch): EmailRow {
   };
 }
 
-export function useMailActions({ mails, hits, due, setMails, setHits, setDue, offline, setAiConsent, say }: Lists) {
+export function useMailActions({ mails, hits, due, stars, setStars, saved, load, lostAccess, setMails, setHits, setDue, offline, setAiConsent, say }: Lists) {
   const mailboxFetch = useMailboxFetch();
-  const findMail = (id: string) => mails?.find((m) => m.id === id) ?? hits?.find((m) => m.id === id) ?? due.find((m) => m.id === id) ?? null;
+  const savingStars = useRef(new Set<string>());
+  const findMail = (id: string) => mails?.find((m) => m.id === id) ?? hits?.find((m) => m.id === id) ?? stars?.find((m) => m.id === id) ?? due.find((m) => m.id === id) ?? null;
   const updateAll = (fn: (m: EmailRow) => EmailRow) => {
     setMails((l) => l?.map(fn) ?? null);
     setHits((l) => l?.map(fn) ?? null);
     setDue((l) => l.map(fn));
+    setStars((l) => l?.map(fn) ?? null);
   };
   const blockedOffline = () => {
     if (!offline) return false;
     say({ text: "You're offline. Changes are paused until you're back online." });
     return true;
   };
+
+  async function toggleStar(mail: EmailRow) {
+    if (blockedOffline() || savingStars.current.has(mail.id)) return;
+    const starred = !mail.starred;
+    savingStars.current.add(mail.id);
+    try {
+      const r = await mailboxFetch("/api/emails", {
+        method: "PATCH", body: JSON.stringify({ id: mail.id, starred }),
+      });
+      if (r.status === 401 || r.status === 403) lostAccess(r.status);
+      if (r.status === 404) {
+        const remaining = (rows: EmailRow[]) => rows.filter((m) => m.id !== mail.id);
+        setMails((rows) => rows && remaining(rows));
+        setHits((rows) => rows && remaining(rows));
+        setDue(remaining);
+        saved(mail, false);
+        void load();
+        say({ text: "That email is no longer available." });
+        return;
+      }
+      if (!r.ok) throw new Error("Star was not saved");
+      updateAll((m) => m.id === mail.id ? { ...m, starred } : m);
+      saved(mail, starred);
+      say({ text: starred ? "Email starred" : "Star removed" });
+    } catch {
+      say({ text: "Couldn't save that star. Try again." });
+    } finally {
+      savingStars.current.delete(mail.id);
+    }
+  }
 
   function patch(id: string, p: Patch, quiet = false) {
     if (blockedOffline()) return;
@@ -115,5 +152,5 @@ export function useMailActions({ mails, hits, due, setMails, setHits, setDue, of
     if (!r.ok) setAiConsent(null);
   }
 
-  return { findMail, patch, markAllRead, answerAi };
+  return { findMail, patch, toggleStar, markAllRead, answerAi };
 }

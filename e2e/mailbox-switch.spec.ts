@@ -36,8 +36,8 @@ test("two tabs keep mail, search, attachments and pending changes in their own m
       return route.fulfill({ json: { ok: true } }).catch(() => {});
     }
     if (path === "/api/emails") {
-      const row = { ...smallInbox()[0], user_email: box === "test-club" ? clubEmail : campusEmail, subject };
-      return route.fulfill({ json: { emails: url.searchParams.has("due") ? [] : [row], aiConsent: false, more: false } });
+      const row = { ...smallInbox()[0], starred: box === "test-club", user_email: box === "test-club" ? clubEmail : campusEmail, subject };
+      return route.fulfill({ json: { emails: url.searchParams.has("due") || (url.searchParams.has("focus") && !row.starred) ? [] : [row], aiConsent: false, more: false } });
     }
     return route.fulfill({ json: {} });
   });
@@ -49,6 +49,10 @@ test("two tabs keep mail, search, attachments and pending changes in their own m
   await expect(other.getByText("Stale cached preview")).toHaveCount(0);
   await expect(other.getByText("Campus notice")).toHaveCount(0);
 
+  await other.getByRole("button", { name: "Starred", exact: true }).click();
+  await expect(other.getByRole("button", { name: "Star email" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Star email" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Starred", exact: true })).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: /Campus notice/ }).first().click();
   await expect.poll(() => calls.some((call) => call.box === "test-campus" && call.method === "PATCH")).toBe(true);
   await expect.poll(() => calls.some((call) => call.box === "test-campus" && call.route.includes("/attachments/0.1"))).toBe(true);

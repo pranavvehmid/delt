@@ -135,7 +135,7 @@ test("A sees A's own mail (so the checks below aren't empty)", { skip }, async (
 test("B can't read A's mail through any route", { skip }, async () => {
   who = B;
   const before = await snapshot(A);
-  for (const query of ["", "?q=hostel", "?due=1", "?priority=very_important", "?days=7", `?before=${encodeURIComponent(iso(1))}`]) {
+  for (const query of ["", "?q=hostel", "?due=1", "?priority=very_important", "?focus=starred", "?days=7", `?before=${encodeURIComponent(iso(1))}`]) {
     const r = await call("emails", "GET", { query });
     assert.equal(r.status, 200, `${query} ${JSON.stringify(r.body)}`);
     for (const m of r.body.emails) assert.equal(m.user_email, B, `GET /api/emails${query} returned ${m.user_email}'s mail`);
@@ -146,6 +146,19 @@ test("B can't read A's mail through any route", { skip }, async () => {
   const ai = await call("settings/ai", "GET");
   assert.equal(ai.body.ownKey, false, "B sees A's Gemini key");
   assert.equal(await snapshot(A), before);
+});
+
+test("a star is saved only on the signed-in account's copy and can be removed", { skip }, async () => {
+  who = B;
+  assert.equal((await call("emails", "PATCH", { body: { id: "a1", starred: true } })).status, 404);
+  for (const starred of [true, false]) {
+    assert.equal((await call("emails", "PATCH", { body: { id: "shared", starred } })).status, 200);
+    const result = await call("emails", "GET", { query: "?focus=starred" });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.emails.map((m: { id: string }) => m.id), starred ? ["shared"] : []);
+    const other = await sb!.from("emails").select("starred").eq("user_email", A).eq("id", "shared").single();
+    assert.equal(other.data?.starred, false);
+  }
 });
 
 test("account exports contain only the signed-in student's previews, rules and safe settings", { skip }, async () => {
@@ -240,6 +253,8 @@ test("linked mailbox routes enforce ownership before touching data or Gmail and 
   const previousTokens = gmailTokens.length;
   for (const [route, method, opts] of [
     ["emails", "GET", { query: query + "&q=club" }],
+    ["emails", "GET", { query: query + "&focus=starred" }],
+    ["emails", "PATCH", { query, body: { id: "shared", starred: true } }],
     ["emails", "PATCH", { query, body: { id: "shared", read: true } }],
     ["emails/id", "GET", { query, id: "shared" }],
     ["emails/attachment", "GET", { query, id: "shared", part: "0" }],
@@ -270,6 +285,10 @@ test("linked mailbox routes enforce ownership before touching data or Gmail and 
   assert.equal((await call("emails/id", "GET", { query, id: "shared" })).status, 200);
   assert.equal((await call("emails/attachment", "GET", { query, id: "shared", part: "0" })).status, 404);
   assert.deepEqual(gmailTokens.slice(-2), ["v1:club-token", "v1:club-token"]);
+  assert.equal((await call("emails", "PATCH", { query, body: { id: "shared", starred: true } })).status, 200);
+  const stars = await call("emails", "GET", { query: query + "&focus=starred" });
+  assert.deepEqual(stars.body.emails.map((m: { user_email: string }) => m.user_email), [CLUB]);
+  assert.deepEqual((await call("emails", "GET", { query: "?focus=starred" })).body.emails, []);
   const write = await call("emails", "PATCH", { query, body: { id: "shared", read: true } });
   assert.equal(write.status, 200, JSON.stringify(write.body));
   assert.equal(gmailTokens.at(-1), "v1:club-token");

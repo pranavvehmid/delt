@@ -166,7 +166,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .fchip.on { background: color-mix(in srgb, var(--c) 16%, transparent); border-color: color-mix(in srgb, var(--c) 45%, transparent); color: var(--text); font-weight: 600; }
 .fchip.on .n { color: var(--text); }
 
-.listbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.listbar, .list-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.listbar { justify-content: space-between; min-height: 44px; }
+.list-controls .toggle, .list-controls .starred-filter { min-height: 44px; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; user-select: none; }
 .toggle input { position: absolute; opacity: 0; pointer-events: none; }
 .toggle .knob { width: 34px; height: 20px; border-radius: 99px; background: var(--surface2); position: relative; transition: background-color 0.25s; }
@@ -221,6 +223,11 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 /* desktop hover actions */
 .row-acts { display: flex; align-items: center; gap: 2px; padding-left: 8px; border-bottom: 1px solid var(--line); }
 .row-acts.hover-only { position: absolute; right: 0; top: 0; bottom: 1px; background: linear-gradient(90deg, transparent, var(--bg) 22%); padding-left: 32px; opacity: 0; pointer-events: none; border: 0; transition: opacity 0.2s; }
+.inbox-row-slide .row-acts.hover-only { right: 44px; }
+.row-star-slot { display: grid; flex: 0 0 44px; place-items: center; }
+.iconbtn.row-star { width: 44px; height: 44px; }
+.row-star:focus-visible { outline-offset: -3px; }
+.row-star[aria-pressed="true"] svg { fill: currentColor; }
 @media (hover: hover) { .row:hover .row-acts.hover-only { opacity: 1; pointer-events: auto; } .row:hover .time { visibility: hidden; } }
 .iconbtn.check.on { color: #1f9d55; }
 
