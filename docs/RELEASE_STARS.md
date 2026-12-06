@@ -2,7 +2,7 @@
 
 The production alias was inspected on 6 December 2026. It pointed to `dpl_Y8Qh3JwpaLUNrefSUw86zKHvzAF8` (`delt-k3p09aj57-ffcs2.vercel.app`). Vercel recorded Git commit `a33195d3003355e9b479697c427c4a56cfdaed06`. The mailbox-linking pilot was disabled. Confirm the alias, target project and Git metadata again before release.
 
-1. Use a clean checkout of the verified live commit for a release containing only #242. Adapt the changes to its existing single-mailbox interfaces. Build and run the mocked star, reader and urgency tests against that checkout. Record the tested commit.
+1. Check out the tested [release commit bf6b458](https://github.com/pranavvehmid/delt/commit/bf6b458bd17d844a2bf1823d7901b4d9b6a22f8f) from `codex/242-live-pins`. It contains #242 on the live single-mailbox baseline. Its production build and 25 focused phone, tablet and desktop browser cases passed. If the live baseline has changed, reconcile and test a new candidate before promotion.
 2. Get explicit approval for the release commit, target Supabase project, migration and production promotion. Keep the previous deployment URL for rollback.
 3. In the approved database, run `supabase/migrations/2026-12-04-email-stars.sql` in a transaction. Verify `public.emails.starred` is boolean, required and defaults to false, and `emails_user_starred_idx` exists with the starred predicate. Existing rows receive false. Re-running preserves saved stars.
 4. From the tested checkout linked to the production Vercel project, run `npx vercel deploy --prod`. Inspect the production alias and commit. Keep the pilot settings as deployed.

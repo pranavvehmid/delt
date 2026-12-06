@@ -140,30 +140,28 @@ export const MailRow = memo(function MailRow({ m, now, pos = 0, on, current = fa
           </button>
         </div>
         )}
-        <div className="row-star-slot">
-          <button
-            className="iconbtn row-star"
-            aria-label="Star email"
-            aria-describedby={`subject-${m.id}`}
-            aria-pressed={!!m.starred}
-            title={m.starred ? "Unstar email" : "Star email"}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={async (e) => {
-              const button = e.currentTarget;
-              const list = button.closest("main");
-              await on.star(m);
-              // Moving between sections remounts the row. Keep keyboard focus in the list.
-              requestAnimationFrame(() => {
-                if (!list?.isConnected || button.isConnected || document.activeElement !== document.body) return;
-                const target = list.querySelector<HTMLButtonElement>(`[data-mail="${CSS.escape(m.id)}"] .row-star`)
-                  ?? list.querySelector<HTMLButtonElement>(".starred-filter");
-                target?.focus({ preventScroll: true });
-              });
-            }}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9L12 3Z" /></svg>
-          </button>
-        </div>
+        <button
+          className="iconbtn row-star"
+          aria-label="Star email"
+          aria-describedby={`subject-${m.id}`}
+          aria-pressed={!!m.starred}
+          title={m.starred ? "Unstar email" : "Star email"}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={async (e) => {
+            const button = e.currentTarget;
+            const list = button.closest("main");
+            await on.star(m);
+            // Moving between sections remounts the row. Keep keyboard focus in the list.
+            requestAnimationFrame(() => {
+              if (!list?.isConnected || button.isConnected || document.activeElement !== document.body) return;
+              const target = list.querySelector<HTMLButtonElement>(`[data-mail="${CSS.escape(m.id)}"] .row-star`)
+                ?? list.querySelector<HTMLButtonElement>(".starred-filter");
+              target?.focus({ preventScroll: true });
+            });
+          }}
+        >
+          {m.starred ? "★" : "☆"}
+        </button>
         {glyph && m.unread && <i className="unread-dot" aria-hidden="true" />}
       </div>
     </li>
